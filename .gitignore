@@ -1,0 +1,11 @@
+.env*
+!.env.example
+.vercel
+node_modules
+dist
+*.log
+*.csv
+*.zip
+.DS_Store
+backups
+preview.html

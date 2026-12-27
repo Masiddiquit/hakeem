@@ -1,0 +1,8 @@
+{
+  "name":"hakeem",
+  "private":true,
+  "type":"module",
+  "version":"0.1.0",
+  "engines":{"node":">=22"},
+  "scripts":{"test":"node --test test/*.test.mjs","start":"node scripts/local.mjs","build":"node scripts/build.mjs"}
+}

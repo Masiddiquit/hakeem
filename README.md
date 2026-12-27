@@ -1,2 +1,49 @@
-# hakeem
-An owner-only personal timeline for tracking waking days, overlapping activities, and searchable reports. Run your own instance with Supabase and Vercel.
+# Hakeem
+
+A private timeline for one person's waking day. Keep concurrent activities, look up a specific minute from last year, and download the results. Each installation belongs to one owner.
+
+**[Run a sample](#try-it-locally) · [Install your own instance](docs/INSTALL.md) · [Time accounting](docs/TIME.md) · [Integrations](docs/INTEGRATIONS.md) · [Security](SECURITY.md)**
+
+## What works
+
+| View | Use it to |
+| --- | --- |
+| Today | Set wake-up, work status and bedtime. See the time balance and recent activities. |
+| Timeline | Review concurrent work, personal time, breaks, travel and deliveries. Preview changes and confirm deletions. |
+| History | Filter activity titles and notes by words, dates, time of day and type. Find the activity occupying a minute even if it started the night before. |
+| Reports | Download a daily CSV with totals, a standalone HTML report, or use the print dialog to save a PDF. History exports just the matching rows. |
+| Tasks | Keep a separate list of plans with due dates. Completing a task does not create a time entry. |
+| Settings | Follow the system appearance or switch themes. Export all saved records as private JSON. |
+
+This release uses New York time. It has no public registration, analytics, third-party scripts or built-in AI credentials. No one else's installation is required.
+
+## Try it locally
+
+Install [Node.js 22 or newer](https://nodejs.org/). In GitHub choose **Code → Download ZIP**, extract the archive and open the folder containing `package.json` in your terminal. Alternatively clone your copy with Git.
+
+~~~sh
+npm test
+npm start
+~~~
+
+Open [localhost:4180](http://127.0.0.1:4180). Demo entries are imaginary. Try **History → At time → 00:20** to see a shift overlapping a break. Reload to discard changes. Stop the server with Ctrl+C. There are no npm dependencies to install.
+
+For a [persistent installation](docs/INSTALL.md), create **your own** Supabase and Vercel projects. The preview is separate from the deployed application. No production configuration is bundled with this repository.
+
+## Architecture
+
+- `public/` contains a responsive browser UI and the time calculation module.
+- `api/records.js` is the Vercel function. It validates the owner's Supabase access token and uses the owner's permissions for database operations.
+- `supabase/migrations/` defines the owner binding, records and database access policies.
+- `scripts/` separates a temporary local preview from the production build.
+- `test/` covers calendar boundaries, time allocation, history, CSV formatting and the API.
+
+## Current limits
+
+The tracker loads saved days in batches on sign-in and filters locally. Use Settings to refresh after changes on another device. A stale revision is rejected. Export a backup regularly. The JSON file is a raw export, with no restore UI yet.
+
+Hermes, email, calendar, scheduled reminders and historical imports are planned integrations. No background monitoring runs. See the [connection plan](docs/INTEGRATIONS.md).
+
+## Using the source
+
+You may download and run your own copy with your own infrastructure. This does not grant access to another person's deployment, database or provider accounts. See [USE.md](USE.md).
