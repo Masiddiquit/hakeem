@@ -1,19 +1,19 @@
 function seed(){
  const date=today()
- const d={...empty(date),wake:date+'T06:30',sleep:date+'T22:30'}
+ const d={...empty(date),wake:date+'T06:30',sleep:''}
  d.items=[
  ['Morning routine','Personal','06:30','07:30'],
- ['Intercity trip','Travel','07:30','09:30'],
+ ['Travel to Philadelphia','Travel','07:30','09:30'],
  ['Supplier call','Work','08:30','09:00'],
- ['Pack orders','Work','09:30','12:30'],
- ['Lunch','Break','12:30','13:15'],
- ['Stock check','Work','13:15','16:15'],
+ ['Pack rice orders','Work','09:30','12:30'],
+ ['Lunch break','Break','12:30','13:15'],
+ ['Check inventory','Work','13:15','16:15'],
  ['Local delivery','Delivery','16:15','17:00'],
- ['Workout','Personal','17:30','18:30'],
- ['Dinner','Personal','18:30','19:30'],
- ['Study session','Personal','19:30','21:00'],
- ['Reading','Personal','21:00','22:30']
- ].map(([name,type,a,b],i)=>({id:'demo-'+i,name,type,start:date+'T'+a,end:date+'T'+b,notes:''}))
+ ['Evening workout','Personal','17:30','18:30'],
+ ['Dinner with family','Personal','18:30','19:30'],
+ ['Study cybersecurity','Personal','19:30','21:00'],
+ ['Reading before bed','Personal','21:00','22:30']
+ ].map(([name,type,a,b],i)=>({id:'demo-'+i,name,type,start:date+'T'+a,end:i===10?'':date+'T'+b,notes:''}))
  records.set(date,{id:date,body:d,revision:1})
  for(const count of [30,365]){
   const date=nextDate(today(),-count),next=nextDate(date)
@@ -21,4 +21,23 @@ function seed(){
   {id:'demo-break',name:'Tea break',type:'Break',start:next+'T00:15',end:next+'T00:30',notes:''}]
   records.set(date,{id:date,body:{date,status:'Working',wake:date+'T20:00',sleep:next+'T02:00',items},revision:1})
  }
+
+ records.set('tasks',{id:'tasks',revision:1,body:['Call the supplier','Review assignment deadline','Compare shipping quotes','Check inventory'].map((name,i)=>({name,id:'task-'+i,done:i===3,due:nextDate(date,[1,1,4,0][i])}))})
+ const history=[[7,5,2,1,1],[8,6,0,0,1],[5,7,2,1,2],[9,5,0,1,1],[4,9,1,0,1],[0,15,1,0,0]]
+ history.forEach((values,i)=>{
+  const date=nextDate(today(),i-6)
+  let tick=minute(date+'T07:00')
+  const d={...empty(date),wake:stamp(tick),status:i===5?'Day off':'Working'}
+  if(i===5){
+   for(const [name,size,type] of [['Morning routine',90,'Personal'],['Visit family',60,'Travel'],['Breakfast and family time',180,'Personal'],['Read personal email',30,'Personal'],['Afternoon and evening',600,'Personal']]){
+    d.items.push({id:'t-'+tick,name,notes:'',type,start:stamp(tick),end:stamp(tick+=size)})
+   }
+  }else for(const [k,h] of values.entries()){
+   if(!h)continue
+   const start=stamp(tick);tick+=60*h
+   if(k<4)d.items.push({id:'t-'+tick,name:['Warehouse shift','Personal routines','Travel','Local delivery'][k],notes:'',type:['Work','Personal','Travel','Delivery'][k],start,end:stamp(tick)})
+  }
+  d.sleep=stamp(tick)
+  records.set(date,{id:date,body:d,revision:1})
+ })
 }

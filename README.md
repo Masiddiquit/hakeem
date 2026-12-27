@@ -40,9 +40,9 @@ For a [persistent installation](docs/INSTALL.md), create **your own** Supabase a
 
 ## Current limits
 
-The tracker loads saved days in batches on sign-in and filters locally. Use Settings to refresh after changes on another device. A stale revision is rejected. Export a backup regularly. The JSON file is a raw export, with no restore UI yet.
+The tracker loads saved days in batches on sign-in and filters locally. Use Settings to refresh after changes on another device. A stale revision is rejected. Export a backup regularly. The JSON file is a raw export, with an option to restore a missing day after review.
 
-Hermes, email, calendar, scheduled reminders and historical imports are planned integrations. No background monitoring runs. See the [connection plan](docs/INTEGRATIONS.md).
+Hermes, email, calendar, scheduled reminders and Hourline imports are planned integrations. No background monitoring runs. See the [connection plan](docs/INTEGRATIONS.md).
 
 ## Using the source
 

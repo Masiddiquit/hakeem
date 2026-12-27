@@ -29,13 +29,22 @@ export default async function handle(req, res) {
             const data = await r.json();
             if (!r.ok || data.user?.id !== uid)
                 return send(401, { error: 'Owner sign-in failed.' });
-            return send(200, { token: data.access_token });
+            return send(200, { token: data.access_token, displayName:process.env.OWNER_DISPLAY_NAME||'Owner' });
         }
         if (!auth.startsWith('Bearer '))
             return send(401, { error: 'Sign in first.' });
         const account = await call('/auth/v1/user');
         if (!account.ok || (await account.json()).id !== uid)
             return send(401, { error: 'Sign in again. Your session expired.' });
+        if (req.method === 'POST' && req.body?.activate === true) {
+            const {password} = req.body;
+            if(typeof password!=='string'||password.length<12||password.length>128)
+                return send(400,{error:'Use a password between 12 and 128 characters.'});
+            const result=await call('/auth/v1/user',{method:'PUT',body:JSON.stringify({password})});
+            if(!result.ok)return send(400,{error:'The password was not updated. Check the invitation and try a stronger password.'});
+            await call('/auth/v1/logout?scope=local',{method:'POST'});
+            return send(200,{ok:true});
+        }
         if (req.method === 'POST' && req.body?.logout === true) {
             await call('/auth/v1/logout?scope=local', { method: 'POST' });
             return send(200, { ok: true });

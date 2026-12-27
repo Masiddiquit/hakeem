@@ -1,9 +1,12 @@
+import {icons} from './icons.js';
 import { local, nextDate, stamp, minute, fmt, empty, validate, closeDay, totals, search, csv, buckets, types, statuses } from './time.js';
 const $ = s => document.querySelector(s), app = $('#app'), modal = $('#modal');
 const preview = false;
-const today = () => local().slice(0, 10);
+const today = () => preview?'2026-12-21':local().slice(0,10);
+let displayName=preview?'Demo':'Owner';
+const initials=()=>displayName.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
 let date = today(), view = 'Today', token = '', records = new Map(), filter = {}, busy = false;
-let theme = localStorage.getItem('appearance') || 'System';
+let theme='System';try{theme=localStorage.getItem('hk-theme')||'System'}catch{}
 const sys = matchMedia('(prefers-color-scheme: dark)');
 function appearance() { document.documentElement.dataset.theme = (theme === 'System' ? (sys.matches ? 'Dark' : 'Light') : theme).toLowerCase(); }
 sys.onchange = appearance;
@@ -12,21 +15,6 @@ const esc = x => String(x ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;'
 const pretty = d => new Date(d + 'T12:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 const clock = s => s ? ((+s.slice(11, 13) % 12) || 12) + s.slice(13, 16) + (+s.slice(11, 13) < 12 ? ' AM' : ' PM') : 'Open';
 const period = r => clock(r.start) + ' – ' + clock(r.end) + (r.end && r.start.slice(0, 10) !== r.end.slice(0, 10) ? ' (+1 day)' : '');
-const brand = '<div class="brand"><i></i>Hakeem</div>';
-const paths = {
-    Today: 'M3 11L12 3L21 11V21H15V14H9V21H3Z',
-    Timeline: 'M3 5H12V9H3ZM8 12H21V16H8ZM4 19H14',
-    History: 'M3 6H21V21H3ZM3 11H21M8 3V8M16 3V8',
-    Reports: 'M12 2V15M6 10L12 16L18 10M3 16V21H21V16',
-    Tasks: 'M3 6L5 8L9 3M12 6H21M3 16L5 18L9 13M12 16H21',
-    Connections: 'M3 12L10 9L12 2L14 9L21 12L14 14L12 22L10 14Z',
-    Settings: 'M2 6H9M15 6H22M2 18H13M19 18H22M9 3H15V9H9ZM13 15H19V21H13Z',
-    Work: 'M2 7H22V20H2ZM8 7V4H16V7M2 12H22M12 11V14',
-    Personal: 'M12 21C10 19 2 13 2 8C2 2 10 2 12 7C14 2 22 2 22 8C22 13 14 19 12 21Z',
-    Break: 'M3 8H17V14Q17 19 12 19H8Q3 19 3 14ZM17 9H21V13H17M7 3V5M13 3V5',
-    Travel: 'M3 11L21 3L14 21L11 14Z', Delivery: 'M3 7L12 3L21 7V17L12 22L3 17ZM3 7L12 12L21 7M12 12V22'
-};
-const icon = k => '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="' + paths[k] + '"/></svg>';
 const colors = ['teal', 'purple', 'amber', 'red', 'slate'].map(x => 'var(--' + x + ')');
 const btn = (action, name, cls = '') => '<button type="button" class="' + cls + '" data-act="' + esc(action) + '">' + name + '</button>';
 const field = (name, label, value = '', type = 'text', extra = '') => '<label>' + label + '<input name="' + name + '" type="' + type + '" value="' + esc(value) + '" ' + extra + '></label>';
@@ -65,8 +53,14 @@ async function load() {
     }
     records = new Map(all.map(r => [r.id, r]));
 }
-function login() {
-    app.innerHTML = '<div class="login">' + brand + card('<h1>Welcome back</h1><p>This workspace is private. Sign in with the owner account.</p><form id="login" class="stack">' + field('email', 'Email', '', 'email', 'autocomplete="username" required') + field('password', 'Password', '', 'password', 'autocomplete="current-password" required') + '<button class="main">Sign in</button></form>') + '</div>';
+function login(){
+ const params=new URLSearchParams(location.hash.slice(1))
+ const activate=!preview&&['invite','recovery'].includes(params.get('type'))&&params.get('access_token')
+ if(!preview&&location.hash)history.replaceState(null,'',location.pathname)
+ if(activate)token=activate
+ const form=activate?'<h1>Set your password</h1><p>Choose a unique password for your private Hakeem account.</p><form id="activate" class="stack">'+field('password','New password','','password','minlength="12" autocomplete="new-password" required')+field('confirm','Repeat password','','password','minlength="12" autocomplete="new-password" required')+'<button class="main">Save password</button></form>':'<h1>Welcome back</h1><p>Sign in to your private workspace.</p><form id="login" class="stack">'+field('email','Email','','email','autocomplete="username" required')+field('password','Password','','password','autocomplete="current-password" required')+'<button class="main">Sign in</button></form>'
+ app.innerHTML='<div class="login"><div class="cover"><h1>Make every<br>hour yours.</h1><p>Keep a private timeline of work, travel and everything in between.</p></div><section>'+brand+form+'<small>Owner access only · No public registration</small></section></div>'
+ if(params.get('error'))say('This invitation cannot be used. Request a new link.')
 }
 async function save(id, body) {
     const revision = records.get(id)?.revision || 0;
@@ -76,47 +70,23 @@ async function save(id, body) {
     render();
     say(preview ? 'Preview updated for this session.' : 'Saved.');
 }
-const art = '<svg viewBox="0 0 1000 175" preserveAspectRatio="none" aria-hidden="true"><circle cx="760" cy="77" r="56" fill="#fcdf98" opacity=".28"/><circle class="sun" cx="760" cy="77" r="37" fill="#ffe29c"/><g class="ridge"><path fill="#80bcae" d="M0 148Q120 116 259 140T501 106T716 117T876 79T1000 58V175H0Z"/><path fill="#519c90" d="M0 125Q165 173 368 134T603 145T800 111T1000 86V175H0Z"/><path fill="#237976" d="M0 161Q200 129 377 162T760 136T1000 100V175H0Z"/><path fill="#17535a" d="M0 175Q180 138 460 175T821 147T1000 114V175Z"/></g></svg>';
 function row(r, withDay = false) {
     const dur = r.end ? fmt(minute(r.end) - minute(r.start)) : 'Open';
     const co = colors[[0, 1, 1, 2, 3][types.indexOf(r.type)]];
     return '<div class="row"><span class="dot" style="--co:' + co + '">' + icon(r.type) + '</span><div><strong>' + esc(r.name) + '</strong><small>' + (withDay ? pretty(r.start.slice(0, 10)) + ' · ' : '') + period(r) + ' · ' + esc(r.type) + '</small>' + (r.notes ? '<p class="notes">' + esc(r.notes) + '</p>' : '') + '</div><b>' + dur + '</b>' + btn('edit|' + (r.date || date) + '|' + r.id, 'Edit', 'link') + '</div>';
 }
-function balance(d) {
-    const { runs, values, awake } = totals(d);
-    let last = 0;
-    const ring = values.map((v, i) => colors[i] + ' ' + last + '% ' + (last += 100 * v / (awake || 1)) + '%').join(',');
-    const legend = buckets.map((k, i) => '<div class="flex legend"><span><i class="key" style="background:' + colors[i] + '"></i>' + k + '</span><b>' + fmt(values[i]) + '</b></div>').join('');
-    const strips = runs.map(({ a, b, k }) => '<span title="' + buckets[k] + ' · ' + fmt(b - a) + '" style="flex:' + (b - a) + ';background:' + colors[k] + '"></span>').join('');
-    return { awake, legend, bar: '<div class="strip">' + strips + '</div>', ring: '<div class="ring" style="background:' + (awake ? 'conic-gradient(' + ring + ')' : 'var(--weak)') + '"><div><b>' + fmt(awake) + '</b><small>awake</small></div></div>' };
-}
-function dashboard(d) {
-    const { awake, bar, legend, ring } = balance(d);
-    const sorted = [...d.items].sort((a, b) => a.start.localeCompare(b.start));
-    const last = sorted.map(r => r.end || r.start).sort().at(-1);
-    const title = d.wake ? clock(d.wake) + ' – ' + (d.sleep ? clock(d.sleep) + (d.sleep.slice(0, 10) !== date ? ' (+1 day)' : '') : date === today() ? 'now' : last ? clock(last) + ' (partial)' : 'open') : 'Choose your wake-up time';
-    const actions = btn('bounds', d.wake ? (d.sleep ? 'Edit day' : 'End day') : 'Start day', 'main');
-    const hero = '<div class="hero">' + art + '<div><span class="cap">TIME AWAKE</span><b>' + fmt(awake) + '</b><p>' + title + '</p></div>' + actions + '</div>';
-    const list = (view === 'Today' ? sorted.reverse().slice(0, 5) : sorted).map(r => row(r)).join('') || '<p>No activities yet. Start with your wake-up time.</p>';
-    return hero + card(top('Day at a glance', btn('bounds', esc(d.status) + ' · Edit times', 'link')) + bar + '<div class="flex"><small>' + title + '</small><small>' + sorted.length + ' activities</small></div>') +
-        '<div class="split">' + card(top(view === 'Today' ? 'Recent activities' : 'All activities', view === 'Today' ? btn('nav|Timeline', 'See all', 'link') : btn('nav|Reports', 'Download', 'link')) + list) + card(top('Time balance') + ring + legend + '<p>Personal time includes breaks. Travel and delivery show only time left after overlaps.</p>') + '</div>';
-}
 function resultRows() {
-    const rows = search(days(), filter);
+    const rows = search(days(), filter,nowMin());
     const details = [filter.q, filter.type, filter.from && 'From ' + filter.from, filter.to && 'Through ' + filter.to, filter.at, filter.until].filter(Boolean).map(esc).join(' · ');
     return card(top(rows.length + ' matching activities') + '<p>' + details + '</p>' + rows.map(x => row(x, true)).join('') + (rows.length ? '' : '<p>Try a wider date range or clear filters.</p>'));
 }
-function history() {
+function advanced() {
     const f = filter;
     const form = '<form id="find"><div class="grid filters">' + field('q', 'Activity or description', f.q, 'search') + select('type', 'Activity type', ['', ...types], f.type) + field('from', 'From date', f.from, 'date') + field('to', 'Through date', f.to, 'date') + field('at', 'At time or from', f.at, 'time') + field('until', 'Through time', f.until, 'time') + '</div><p>Use one time to see what was happening at that minute. Dates follow the calendar in Eastern time.</p><div class="actions"><button class="main">Search history</button>' + btn('range|30', 'Last 30 days') + btn('range|365', 'Last year') + btn('range|0', 'Clear') + '</div></form>';
     return card(top('Find an activity') + form) + reportButtons(true) + resultRows();
 }
 function reportButtons(filtered) {
     return '<div class="actions no-print" style="margin-bottom:18px">' + btn(filtered ? 'matches' : 'csv', 'Download CSV', 'main') + btn('html', 'Download HTML') + btn('print', 'Print / save PDF') + (filtered ? '' : btn('backup', 'Download JSON backup')) + '</div>';
-}
-function report() {
-    const d = day(), { legend, bar, awake } = balance(d);
-    return card(top('Daily report', btn('choose', 'Choose day', 'link')) + '<p>' + pretty(date) + ' · ' + fmt(awake) + ' awake · ' + esc(d.status) + ' · ' + (d.wake ? clock(d.wake) + ' – ' + clock(d.sleep) : 'No records') + '</p>' + bar + legend) + reportButtons(false) + card(top('Activity details') + d.items.slice().sort((a, b) => a.start.localeCompare(b.start)).map(x => row(x)).join('') + '<p>Use History to download a filtered report across multiple dates.</p>');
 }
 function download(filename, data, type) {
     const a = document.createElement('a');
@@ -130,14 +100,11 @@ function download(filename, data, type) {
 }
 function exportCSV(matches) {
     const d = day();
-    const found = matches ? search(days(), filter) : d.items.map(r => ({ ...r, date, status: d.status }));
+    const found = matches ? search(days(), filter,nowMin()) : d.items.map(r => ({ ...r, date, status: d.status }));
     const rows = [['Wake date', 'Day status', 'Activity', 'Type', 'Start (Eastern)', 'End (Eastern)', 'Elapsed minutes', 'Notes'], ...found.map(r => [r.date, r.status, r.name, r.type, r.start, r.end, r.end ? minute(r.end) - minute(r.start) : '', r.notes])];
     if (!matches)
         rows.push([], ['Wake', 'Sleep', 'Awake minutes', ...buckets.map(s => s + ' minutes')], [d.wake, d.sleep, totals(d).awake, ...totals(d).values]);
     download('Hakeem-' + (matches ? 'history' : date) + '.csv', csv(rows), 'text/csv;charset=utf-8');
-}
-function taskView() {
-    return card(top('Personal tasks', btn('newTask', 'Add task', 'main')) + '<p>Due dates are private reminders on this list. Calendar sync is off.</p>' + tasks().map(r => '<div class="row"><div><strong>' + esc(r.name) + '</strong><small>' + esc(r.due || 'No due date') + ' · ' + (r.done ? 'Completed' : 'Open') + '</small></div>' + btn('toggle|' + r.id, r.done ? 'Reopen' : 'Complete') + btn('removeTask|' + r.id, 'Remove', 'link') + '</div>').join(''));
 }
 function connections() {
     return card(top('Connection status') + '<p>Only the tracker and tasks are enabled in this release.</p>' + [
@@ -147,17 +114,170 @@ function connections() {
         ['Calendar', 'Planned events and actual activity records stay separate.']
     ].map(([name, info]) => '<div class="row"><div><b>' + name + '</b><p>' + info + '</p></div><small>Not connected</small></div>').join(''));
 }
-function settings() {
-    return card(top('Appearance') + '<p>Follow this device or select a theme.</p><div class="actions">' + ['System', 'Light', 'Dark'].map(x => btn('theme|' + x, x, x === theme ? 'main' : '')).join('') + '</div>') + card(top('Personal workspace') + '<p>Eastern time · America/New_York</p><p>Keep exports private. Backups contain all saved days and tasks in plain text.</p><div class="actions">' + btn('backup', 'Export backup') + (preview ? '' : btn('reload', 'Refresh records') + btn('logout', 'Sign out')) + '</div>');
+// View templates. The preview and owner workspace use the same rendering paths.
+const nav = [['Today','sun'],['Timeline','align-start-vertical'],['History','calendar-days'],['Tasks','list-checks'],['Assistant','sparkles'],['Inbox','mail'],['Memory','brain'],['Import data','download'],['Settings','settings-2']]
+const ic=(name,size=20)=>`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icons[name]||icons.circle}</svg>`
+const icon=k=>ic(({Work:'briefcase-business',Personal:'heart',Travel:'car',Break:'coffee',Delivery:'package'})[k]||k)
+const ib=(a,ico,title)=>`<button class="flat" data-act="${esc(a)}" title="${esc(title)}" aria-label="${esc(title)}">${ic(ico,22)}</button>`
+const big=(action,text,ico='plus',cls='main')=>btn(action,ic(ico,18)+'<span>'+text+'</span>',cls+' cta')
+const brand='<div class="brand"><i></i>Hakeem</div>'
+const dark=()=>document.documentElement.dataset.theme==='dark'
+const dateLabel=(s,year=true)=>new Date(s+'T12:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'long',month:'long',day:'numeric',...(year?{year:'numeric'}:{})})
+const who=()=>esc(displayName||'Owner')
+const isDemoDate=()=>preview&&date==='2026-12-21'
+const nowMin=()=>preview?minute('2026-12-21T22:30'):Math.floor(Date.now()/60000)
+const dayStats=d=>totals(d,nowMin())
+const kindIndex=r=>[0,1,1,2,3][types.indexOf(r.type)]??4
+const catIcon=r=>{
+ const s=r.name.toLowerCase()
+ for(const [word,name] of [['read','book-open'],['study','graduation-cap'],['dinner','utensils'],['workout','dumbbell'],['morning','sunrise'],['email','mail'],['call','phone']])if(s.includes(word))return name
+ return ({Work:'briefcase-business',Personal:'heart',Break:'coffee',Travel:'car',Delivery:'package'})[r.type]||'clock'
 }
-const views = { Today: dashboard, Timeline: dashboard, History: history, Reports: report, Tasks: taskView, Connections: connections, Settings: settings };
-function render() {
-    const menu = Object.keys(views).map(k => btn('nav|' + k, icon(k) + k, k === view ? 'active' : '')).join('');
-    const tracking = ['Today', 'Timeline', 'Reports'].includes(view);
-    const heading = view === 'Today' ? 'Your day' : view;
-    app.innerHTML = '<aside>' + brand + '<nav>' + menu + '</nav><div class="foot"><small>' + (preview ? 'Sample workspace' : 'Owner workspace') + '</small>' + (preview ? '' : btn('logout', 'Sign out', 'link')) + '</div></aside><main>' +
-        (preview ? '<div class="banner no-print">Local preview · Sample data only. Changes disappear when you reload. No account or server connection.</div>' : '') +
-        '<header><div><h1>' + heading + '</h1><p>' + (tracking ? pretty(date) + ' · ' : '') + 'Eastern time</p></div><div class="actions">' + (tracking ? btn('choose', 'Change date') : '') + btn('nav|History', icon('History') + ' Search') + (tracking ? btn('add', '+ Add activity', 'main') : '') + '</div></header>' + views[view](day()) + '</main>';
+const mark=(im,i=-1)=>`<span class="mark" style="--co:${colors[i]||'var(--accent)'}">${ic(im)}</span>`
+const dot=i=>`<i class="key" style="background:${colors[i]}"></i>`
+const note=s=>'<div class="notice">'+ic('info')+'<span>'+s+'</span></div>'
+const actionRow=(name,sub,detail,im,i,act='')=>`<${act?'button type="button" data-act="'+esc(act)+'"':'div'} class="listrow">${mark(im,i)}<span class="grow"><strong>${esc(name)}</strong><small>${esc(sub)}</small></span><b>${esc(detail)}</b></${act?'button':'div'}>`
+const group=(title,rows,cls='')=>`<section class="card list ${cls}"><h2>${title}</h2>${rows.map(row=>actionRow(...row)).join('')}</section>`
+const divider=(a,b)=>'<div class="pair">'+a+b+'</div>'
+const sorted=d=>d.items.slice().sort((a,b)=>a.start.localeCompare(b.start))
+const duration=(r,d)=>r.end?minute(r.end)-minute(r.start):d.date===today()?Math.max(0,nowMin()-minute(r.start)):0
+function itemRow(r,d){
+ const label=clock(r.start).replace(/ (AM|PM)$/,x=>r.end&&clock(r.end).endsWith(x)?'':x)+' – '+(r.end?clock(r.end):d.date===today()?'now':'open')
+ return actionRow(r.name,label+'    /    '+r.type,fmt(duration(r,d)),catIcon(r),kindIndex(r),'edit|'+d.date+'|'+r.id)
+}
+function axes(d,awake){
+ if(!d.wake||!awake)return ''
+ return '<div class="axis">'+[0,1,2,3,4].map(i=>'<span>'+clock(stamp(minute(d.wake)+Math.round(awake*i/4)))+'</span>').join('')+'</div>'
+}
+function balance(d){
+ const {runs,values,awake}=dayStats(d)
+ const legend=buckets.map((k,i)=>'<div class="legend"><span>'+dot(i)+(i===1?'Personal & breaks':k)+'</span><b>'+fmt(values[i])+'</b></div>').join('')
+ const bar='<div class="strip">'+runs.map(({a,b,k})=>`<span title="${buckets[k]} · ${fmt(b-a)}" style="flex:${b-a};background:${colors[k]}"></span>`).join('')+'</div>'
+ let offset=0
+ const arcs=values.map((v,i)=>{
+  const amount=awake?v*100/awake:0
+  const curve=amount?`<circle cx="82" cy="82" r="65" stroke="${colors[i]}" pathLength="100" stroke-dasharray="${Math.max(.1,amount-.68)} 100" stroke-dashoffset="-${offset+.34}"/>`:''
+  offset+=amount;return curve
+ }).join('')
+ const ring=`<div class="ring"><svg viewBox="0 0 164 164" fill="none" stroke-width="16"><circle cx="82" cy="82" r="65" stroke="var(--weak)"/>${arcs}</svg><div><b>${fmt(awake)}</b><small>awake</small></div></div>`
+ return {awake,bar,legend,ring}
+}
+function dashboard(d){
+ const {awake,bar,legend,ring}=balance(d)
+ const title=d.wake?clock(d.wake)+'   –   '+(d.sleep?clock(d.sleep):d.date===today()?clock(stamp(nowMin())):'open'):'Set your wake-up time'
+ const end=big('bounds',!d.wake?'Start day':d.sleep?'Edit day':'End day',!d.wake?'sun':'moon')
+ const total=fmt(awake)+(awake&&!(awake%60)?' 00m':'')
+ const recent=sorted(d).reverse().slice(0,4).map(r=>itemRow(r,d)).join('')
+ return `<section class="hero"><div><div class="cap">TIME AWAKE</div><b>${total}</b><span>${title}</span></div>${end}</section>
+ <section class="card glance">${top('Day at a glance',btn('nav|Timeline','View timeline','link'))}${bar}${axes(d,awake)}</section>
+ <div class="split"><section class="card recent">${top('Recent activities',btn('nav|Timeline','See all','link'))}${recent||emptyView('Start a new day','Choose your waking time to begin.', 'bounds')}</section>
+ <section class="card timebalance"><h2>Time balance</h2><div class="mobile">${bar}</div>${ring}<div>${legend}</div></section>
+ <div class="mobile shortcuts">${end}${btn('nav|Timeline','View full timeline','link')}</div></div>`
+}
+const emptyView=(title,msg,act)=>`<div class="empty">${mark('sunrise')}<h3>${esc(title)}</h3><p>${esc(msg)}</p>${act?btn(act,'Get started','link'):''}</div>`
+function timeline(d){
+ if(!d.wake)return card(emptyView('Your timeline is ready','Set wake-up time to begin this day.','bounds'))
+ const {awake,runs,values}=dayStats(d),begin=minute(d.wake),scale=Math.max(awake,1)
+ const rows=sorted(d).map(r=>({...r,k:kindIndex(r),a:minute(r.start),minutes:duration(r,d)}))
+ for(const {a,b,k} of runs.filter(r=>r.k===4))rows.push({name:'Unlogged time',start:stamp(a),end:stamp(b),k,a,minutes:b-a})
+ const ticks='<i></i>'.repeat(5)
+ const axis='<div class="ticks">'+ticks+'</div>'
+ const table=rows.sort((a,b)=>a.a-b.a).map(r=>{
+   const desc=r.name+' · '+period(r)+' · '+(r.type||'Buffer')+(r.notes?' · '+r.notes:'')
+   return `<button type="button" class="track" data-act="${r.id?'edit|'+date+'|'+esc(r.id):'gap|'+r.a+'|'+r.minutes}" title="${esc(desc)}"><time>${clock(r.start)}</time><strong>${dot(r.k)}<span>${esc(r.name)}</span></strong><span class="rail">${axis}<span class="block" style="--co:${colors[r.k]};left:${100*(r.a-begin)/scale}%;width:${100*r.minutes/scale}%"></span></span><b>${r.end?fmt(r.minutes):fmt(r.minutes)+' •'}</b></button>`
+ }).join('')
+ const trip=rows.filter(r=>r.k===2).reduce((s,r)=>s+r.minutes,0)
+ const hint=isDemoDate()&&trip===120&&values[2]===90&&rows.some(r=>r.name==='Supplier call')?'The trip lasted 2 hours. The supplier call counts as work, so only 1h 30m of travel fills the day.':trip>values[2]?'Travel overlaps other activities. Only '+fmt(values[2])+' is added to the daily balance.':'Select an activity to inspect or edit it. Select an unlogged interval to fill the gap.'
+ return `<section class="card schedule"><div class="track titles"><span>START</span><span>ACTIVITY</span><div class="rail">${axes(d,awake)}</div><span>DURATION</span></div>${table||emptyView('No intervals yet','Log an activity to see its duration.','add')}</section>${note(hint)}<div class="tools no-print">${btn('bounds','Wake, sleep & work status','link')}${btn('nav|Reports','Download report','link')}</div>`
+}
+function week(){
+ const dates=Array.from({length:7},(_,i)=>nextDate(date,i-6))
+ const cols=dates.map(s=>{
+  const d=records.get(s)?.body||empty(s)
+  const {awake,values}=dayStats(d)
+  const bars=values.map((v,i)=>v?`<i style="height:${v/15}%;background:${colors[i]}" title="${buckets[i]} · ${fmt(v)}"></i>`:'').join('')
+  return `<button class="column" data-act="day|${s}"><span class="stackbar"><b>${awake?fmt(awake):'–'}</b>${bars}</span><small>${pretty(s).slice(0,3)+' '+Number(s.slice(8))}</small></button>`
+ }).join('')
+ return `<section class="card week">${top(dateLabel(dates[0],false).split(', ')[1]+' – '+(dates[0].slice(5,7)===date.slice(5,7)?Number(date.slice(8)):dateLabel(date,false).split(', ')[1]),btn('choose','Time awake','link'))}<div class="columns">${cols}</div></section>`
+}
+function historyView(){
+ const recent=days().filter(d=>d.date<=date).slice(0,3).map(d=>[dateLabel(d.date,false),d.status+(d.status==='Working'?' day':'')+'    /    '+clock(d.wake)+' – '+clock(d.sleep),fmt(dayStats(d).awake),d.status==='Day off'?'sun':'calendar',d.status==='Day off'?1:0,'day|'+d.date])
+ const searchPanel=card('<h2>Find an activity</h2><form class="stack" id="quick">'+field('q','Search names and notes',filter.q||'','search')+select('type','Include',['',...types],filter.type)+submit(ic('search',18)+' Show matches')+btn('nav|Search','Search by date & time','link')+'</form>')
+ return week()+'<div class="split hist">'+group('Recent days',recent)+searchPanel+'</div>'
+}
+function report(){
+ const d=day(),{bar,awake}=balance(d)
+ const values=dayStats(d).values
+ const lines=sorted(d).map(r=>`<div class="emailrow"><span>${clock(r.start)}</span><strong>${dot(kindIndex(r))}${esc(r.name)}</strong><span>${esc(r.type)}</span><b>${fmt(duration(r,d))}</b></div>`).join('')
+ const tomorrow=tasks().filter(t=>!t.done&&t.due===nextDate(date)).map(t=>esc(t.name)).join(' · ')
+ return `<div class="recap"><div class="no-print"><h1>Your evening<br>recap</h1><p>${preview?'Design sample. No email will be sent.':'Review your waking day and download a copy. Email is not connected.'}</p>${reportButtons(false)}${btn('choose','Change day','link')}</div><section class="card email"><div class="flex">${brand}<small>${dateLabel(date).toUpperCase()}</small></div><div class="emailhero"><h2>Your day in review</h2>${d.wake?clock(d.wake)+' to '+clock(d.sleep)+'   •   '+fmt(awake)+' awake':'No time recorded'}</div>${bar}<div class="emailvals">${values.map((v,i)=>'<div>'+dot(i)+buckets[i]+'<b>'+fmt(v)+'</b></div>').join('')}</div><h2>Your timeline</h2>${lines}<h3>Tomorrow</h3><p>${tomorrow||'No planned tasks'}</p>${btn('nav|Timeline','Open my day in Hakeem','link')}</section></div>`
+}
+function tasksPage(){
+ const list=tasks().map(r=>[r.name,r.done?'Completed':r.due?pretty(r.due):'No due date',r.done?'Done':r.due===nextDate(date)?'Tomorrow':'Open',r.done?'circle-check':/call/i.test(r.name)?'phone':/assign/i.test(r.name)?'graduation-cap':'package',r.done?-1:0,'taskDetail|'+r.id])
+ return divider(list.length?group('Upcoming',list):card(emptyView('No tasks yet','Add a task with an optional due date.','newTask')),group('Personal tools',[
+ ['Calendar','Meetings and classes','Setup','calendar',1,'connections'],['Expenses','Find receipts in your notes','Search','wallet',2,'nav|Search'],['Routines','Prayer, health and exercise','Open','heart',3,'nav|Timeline'],['Notes & documents','Study, research and shopping lists','Search','files',0,'nav|Search']]))+note('Adding a due date leaves the activity timeline unchanged. Start an entry when you begin.')
+}
+function settings(){
+ const pictures=['System','Light','Dark'].map(x=>`<button data-act="theme|${x}" class="skin ${theme===x?'chosen':''}"><i class="${x}"></i><span>${x}${ic(theme===x?'circle-check':'circle')}</span></button>`).join('')
+ return card('<h2>Appearance</h2><div class="skins">'+pictures+'</div>')+divider(group('Connections',[
+ ['Personal Gmail','Daily recap and inbox','Details','mail',0,'connections'],['University email','School authorization required','Details','graduation-cap',1,'connections'],['Hermes on Dell','Manage devices and sign-ins','Details','monitor',2,'connections'],['Email design','Once per approved bedtime','Preview','moon',0,'nav|Reports']]),group('Your data',[
+ ['Private profile','Only you can view your timeline','Account','user',0,'profile'],['Memory & history','View personal preferences','Manage','brain',1,'nav|Memory'],['Data portability','Download a personal backup','Export','download',2,'backup'],[preview?'Reset preview':'Sign out',preview?'Clear the temporary workspace':'Close this session',preview?'Reset':'Sign out','log-out',3,preview?'reset':'logout']]))
+}
+function assistant(){
+ return divider(group('Recent conversations',preview?[
+ ['Record my morning','Telegram   /   3 draft activities','Review','mic',-1,'batch'],['When did I leave the warehouse?','Desktop   /   Matched one activity','4:15 PM','monitor',0,'nav|Timeline'],['Move my study session','WhatsApp   /   Pending review','Review','history',1,'edit|2026-12-21|demo-9'],['Summarize my day','iPhone   /   Review open activities','Open','moon',2,'bounds']]:[['No conversations yet','Hermes is not connected.','Details','mic',-1,'connections']]),group('Ways to connect',[
+ ['Hermes Mobile','Private connection to the Dell','Setup','smartphone',-1,'connections'],['Desktop & terminal','One local agent','Setup','monitor',-1,'connections'],['Telegram','Personal chat only','Setup','send',-1,'connections'],['WhatsApp','Dedicated number','Setup','message-circle',-1,'connections']]))+note(preview?'Sample conversations show the review process. No messages are sent.':'Connect Hermes before using voice or chat. Activity entry is available now.')
+}
+function inbox(){
+ return divider(group('Recent threads',preview?[
+ ['Updated course schedule','University   /   4 messages','Action needed','graduation-cap',1],['Delivery window confirmed','Personal Gmail   /   3 messages','Tomorrow','truck',0],['Gym membership receipt','Personal Gmail   /   1 message','Receipt','receipt',2],['Library hours for winter break','University   /   2 messages','Read later','book-open',1]]:[['No accounts linked','Email sync is not active.','Setup','mail',-1,'connections']]),
+ group(preview?'Updated course schedule':'Mail accounts',preview?[
+ ['What changed','Tuesday’s class moved to 6 PM.','','calendar',1],['Next action','Confirm that you can attend.','','list-checks',0],['Suggested reply','Thank you. I can attend at 6 PM.','','pencil',-1],['Review reply','Check recipient and full message.','Draft','send',-1]]:[['Personal Gmail','No permission granted','','mail',0],['University email','No permission granted','','graduation-cap',1]]))+note('Messages stay in the original mailbox. No email accounts are connected.')
+}
+function memory(){
+ return divider(group('Saved preferences',[
+ ['English text replies','Preference   /   All channels','','languages',0],['Eastern time','Time zone   /   New York','','clock',2],['Review before saving','Rule   /   All activities','','list-checks',1],['Keep overlapping activities','Rule   /   Time tracking','','layers',-1]]),
+ group('Search conversations',[
+ ['Activity history','Search saved names and descriptions','Search','search',-1,'nav|Search'],...(preview?[['Supplier call','Dec 21    /    Telegram','Sample','phone',0],['Study session','Dec 20    /    iPhone','Sample','book-open',1]]:[]),['Manage history','Download your tracker data','Export','archive',-1,'backup']]))+note('These tracking rules are separate from Hermes memory. Chat history is not connected.')
+}
+function imports(){
+ return divider(group('Check your records',preview?[
+ ['Morning routine','Personal   /   Dec 20   /   7:00 – 8:30 AM','Ready','check',-1],['Visit family','Travel   /   Found an identical entry','Skip duplicate','copy',4],['Late shift break','Personal   /   Confirm the date after midnight','Review','moon',2],['Packing orders','Work   /   Missing an end time','Review','clock',2],['Other users’ records','Team rows are excluded.','Excluded','shield',4]]:[['No file selected','Hakeem JSON backup   /   One day at a time','Choose file','upload',0,'upload']]),
+ card('<h2>Import summary</h2><p>Review a Hakeem backup and add a missing day. Existing days are never replaced.</p>'+big('upload','Choose JSON backup','upload')+'<input hidden type="file" accept=".json" id="file"><p>Hourline imports are still in planning. There is no connection to your company account.</p>'))+note('No missing time is guessed. Check the preview before you save anything.')
+}
+const views={Today:dashboard,Timeline:timeline,History:historyView,Tasks:tasksPage,Assistant:assistant,Inbox:inbox,Memory:memory,'Import data':imports,Settings:settings,Reports:report,Search:advanced}
+function render(){
+ const d=day(),dayname=dateLabel(date,false)
+ const liveHeading=+local().slice(11,13)
+ const greet=preview?'evening':liveHeading<12?'morning':liveHeading<18?'afternoon':'evening'
+ const titles={
+ Today:['Good '+greet+', '+who(),dateLabel(date)+'    /    New York'],
+ Timeline:['Timeline',dayname+'    /    '+d.status+(d.status==='Working'?' day':'')+'    /    Eastern time','Log activity'],
+ History:['History','Browse your waking days, including overnight entries.','Import history','nav|Import data','download'],
+ Search:['Search history','Find an activity by date, time or description.','View history','nav|History','history'],
+ Reports:['Daily report',dateLabel(date),'View timeline','nav|Timeline','align-start-vertical'],
+ Tasks:['Tasks & follow-ups','Plans stay separate from time you have already spent.','Add task','newTask'],
+ Assistant:['Ask your assistant','One assistant across five channels    /    Replies in English text',preview?'Review drafts':'Connections',preview?'batch':'connections','list-checks'],
+ Inbox:['Inbox','Personal Gmail and university account','Account settings','nav|Settings','settings-2'],
+ Memory:['Memory & history','Manage what the assistant remembers and search past conversations.','Privacy settings','nav|Settings','shield-check'],
+ 'Import data':['Bring your history','Import your own records    /    Review before saving','Choose file','upload','upload'],
+ Settings:['Settings','Appearance, accounts and privacy','See mobile views','mobile','smartphone']
+ }
+ const [title,subtitle,call='Add activity',target='add',glyph='plus']=titles[view]
+ const menu=nav.map(([name,im],i)=>{
+  const label=({0:'MY DAY',4:'PERSONAL',7:'ACCOUNT'})[i]
+  const counter=name==='Tasks'?'<b>'+tasks().filter(t=>!t.done).length+'</b>':''
+  return (label?'<div class="cap">'+label+'</div>':'')+btn('nav|'+name,ic(im,21)+name+counter,(view===name||view==='Search'&&name==='History')?'active':'')
+ }).join('')
+ const controls=ib('nav|Search','search','Search history')+ib('theme|'+(dark()?'Light':'Dark'),dark()?'sun':'moon','Change appearance')+ib('nav|Tasks','bell','Tasks')+big(target,call,glyph)
+ const profile='<button data-act="profile" class="profile"><i>'+esc(initials())+'</i><span>'+who()+'<small>Personal space</small></span></button>'
+ const dateControl=['Today','Timeline','History','Reports'].includes(view)?btn('choose',subtitle,'subtitle'):'<span class="subtitle">'+subtitle+'</span>'
+ const small=btn('menu',brand,'flat')+ib('theme|'+(dark()?'Light':'Dark'),dark()?'sun':'moon','Change theme')+ib('nav|Tasks','bell','Upcoming tasks')
+ const mobileNav=[['nav|Today','sun','Today'],['nav|History','calendar','History'],['add','plus','Add activity'],['nav|Assistant','sparkles','Assistant'],['menu','settings-2','All sections']].map(r=>ib(...r)).join('')
+ app.innerHTML=`<aside>${brand}<nav>${menu}</nav><footer>${btn('mobile',ic('smartphone')+'iPhone views','flat')}${profile}</footer></aside>
+ <main class="page-${view.split(' ')[0]}"><div class="mobile mast">${small}</div><header><div><h1>${title}</h1>${dateControl}</div><div class="toolbar">${controls}</div></header>
+ ${views[view](d)}<div class="mobile bottom">${mobileNav}</div></main>
+ ${preview?'<div class="proof"><b>HAKEEM　 /　 DESIGN REVIEW　 •　 SAMPLE DATA</b><span>Changes last until reload</span>'+btn('nav|Timeline','Timeline','link')+btn('nav|Reports','Reports','link')+'</div>':''}`
 }
 const submit = s => '<button class="main">' + s + '</button>';
 let pending = null;
@@ -171,7 +291,7 @@ function activity(r) {
         bounds();
         return;
     }
-    const start = r?.start || (d.sleep || date !== today() ? d.wake : local());
+    const start = r?.start || (d.sleep || date !== today() || preview ? d.wake : local());
     openModal(r ? 'Edit activity' : 'New activity', '<form id="activity" class="stack">' + field('name', 'Name', r?.name, 'text', 'required maxlength="160"') +
         select('type', 'Type', types, r?.type || 'Work') +
         '<div class="grid dates">' + field('start', 'Start', start, 'datetime-local', 'required') + field('end', 'End · optional', r?.end, 'datetime-local') + '</div>' +
@@ -180,7 +300,7 @@ function activity(r) {
 }
 function bounds() {
     const d = day();
-    openModal('Waking day', '<p>Choose the actual sleep date, even if it falls after midnight. Leave it blank to keep the day open.</p><form id="bounds" class="stack">' + select('status', 'Work status', statuses, d.status) + field('wake', 'Wake-up', d.wake || date + 'T' + (date === today() ? local().slice(11) : '07:00'), 'datetime-local', 'required') + field('sleep', 'Bedtime', d.sleep, 'datetime-local') + '<div class="actions">' + btn('now', 'Use current bedtime') + submit('Review day') + '</div></form>');
+    openModal('Waking day', '<p>Choose the actual sleep date, even if it falls after midnight. Leave it blank to keep the day open.</p><form id="bounds" class="stack">' + select('status', 'Work status', statuses, d.status) + field('wake', 'Wake-up', d.wake || date + 'T' + (date === today() ? local().slice(11) : '07:00'), 'datetime-local', 'required') + field('sleep', 'Bedtime', d.sleep || (isDemoDate()?'2026-12-21T22:30':''), 'datetime-local') + '<div class="actions">' + btn('now', 'Use current bedtime') + submit('Review day') + '</div></form>');
 }
 function reviewDay(d) {
     if (!d.sleep) {
@@ -199,7 +319,22 @@ function reviewDay(d) {
 async function action(value) {
     const [k, a, id] = value.split('|');
     switch (k) {
+        case 'menu':if(document.body.classList.contains('phoneMode')){document.body.classList.remove('phoneMode');render();break}openModal('Hakeem','<nav>'+nav.map(([s,im])=>btn('nav|'+s,ic(im)+s)).join('')+btn('nav|Reports','Reports')+btn('nav|Search','Search')+btn('profile','Profile')+'</nav>');break;
+        case 'mobile':document.body.classList.toggle('phoneMode');modal.close();render();break;
+        case 'day':date=a;view='Timeline';modal.close();render();break;
+        case 'reset':location.reload();break;
+        case 'connections':openModal('Connections',connections());break;
+        case 'upload':if(!$('#file')){view='Import data';render()}$('#file').click();break;
+        case 'profile':openModal('Personal space','<p>'+who()+' · Eastern time</p><div class="actions">'+btn('nav|Reports','Reports')+btn('nav|Settings','Settings')+(preview?btn('reset','Reset preview'):btn('logout','Sign out'))+'</div>');break;
+        case 'gap':activity();$('#activity [name=start]').value=stamp(+a);$('#activity [name=end]').value=stamp(+a+Number(id));break;
+        case 'taskDetail':{
+          const t=tasks().find(x=>x.id===a)
+          openModal('Review task','<p>'+esc(t.name)+'</p><div class="actions">'+btn('toggle|'+t.id,t.done?'Reopen':'Complete','main')+btn('removeTask|'+t.id,'Remove','bad')+'</div>');break
+        }
+        case 'batch':openModal('Review activities',card('<p>Sample voice transcript</p><h3>“I left for Philadelphia at 7:30, got there at 9:30, spoke with the supplier from 8:30 to 9, then packed the rice orders until 12:30.”</h3>')+day().items.slice(1,4).map(r=>itemRow(r,day())).join('')+note('These examples are already on your timeline. Select a row to correct it.'));break;
         case 'nav':
+            modal.close();
+            document.documentElement.scrollTop=0;
             view = a;
             if (a === 'Today')
                 date = today();
@@ -257,7 +392,7 @@ async function action(value) {
             break;
         case 'theme':
             theme = a;
-            localStorage.setItem('appearance', theme);
+            try{localStorage.setItem('hk-theme',theme)}catch{}
             appearance();
             render();
             break;
@@ -274,7 +409,7 @@ async function action(value) {
             await load();
             render();
             break;
-        case 'logout': {
+        case 'logout': {modal.close();
             const done = api('POST', { logout: true });
             token = '';
             records.clear();
@@ -290,8 +425,14 @@ async function action(value) {
 async function submitForm(form) {
     const values = val(form);
     switch (form.id) {
+        case 'activate':{
+            if(values.password!==values.confirm)throw Error('The passwords must match.')
+            await api('POST',{activate:true,password:values.password})
+            token='';login();say('Password saved. Sign in with your email.');break
+        }
         case 'login':
-            token = (await api('POST', { login: true, ...values })).token;
+            const account=await api('POST', { login: true, ...values })
+            token=account.token;displayName=account.displayName||'Owner'
             await load();
             render();
             break;
@@ -300,7 +441,8 @@ async function submitForm(form) {
             modal.close();
             render();
             break;
-        case 'find':
+        case 'quick':case 'find':
+            view='Search';
             search(days(), values);
             filter = values;
             render();
@@ -342,6 +484,24 @@ async function run(fn) {
         busy = false;
     }
 }
+document.addEventListener('change',async e=>{
+ if(e.target.id!=='file'||!e.target.files[0])return
+ try{
+   const file=e.target.files[0]
+   if(file.size>15000000)throw Error('Choose a file under 15 MB.')
+   const backup=JSON.parse(await file.text())
+   if(!Array.isArray(backup))throw Error('Choose a Hakeem JSON backup.')
+   const available=backup.filter(r=>r.id!=='tasks'&&!records.has(r.id)&&r.body?.date===r.id).map(r=>validate(r.body))
+   if(!available.length)throw Error('No missing days found. Existing records are unchanged.')
+   openModal('Choose a missing day',available.map((d,i)=>btn('restore|'+i,esc(d.date)+' · '+d.items.length+' entries')).join(' '))
+   modal.querySelectorAll('[data-act^="restore"]').forEach((el,i)=>{el.onclick=ev=>{
+     ev.stopPropagation()
+     const d=available[i]
+     review('Restore '+d.date+'?',d,d.items.map(r=>r.name+' · '+period(r)).join('\n'),d.date)
+   }})
+ }catch(error){problem(error)}
+ e.target.value=''
+})
 document.addEventListener('submit', e => { e.preventDefault(); run(() => submitForm(e.target)); });
 document.addEventListener('click', e => {
     const button = e.target.closest('button[data-act]');

@@ -47,3 +47,9 @@ Deploy, then open the HTTPS URL and sign in. If any setting is missing the API r
 Run `npm test` and `npm run build` before deploying changes. The build produces no private files. Protect exported reports and backups. Check the provider's current recovery options and quotas. A code rollback does not roll back database changes. Test migrations on an independent project before updating an existing instance.
 
 References — [Supabase Auth](https://supabase.com/docs/guides/auth), [row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security), [Vercel environment variables](https://vercel.com/docs/environment-variables).
+
+## Optional display name and password invitation
+
+Set OWNER_DISPLAY_NAME in the production environment if you want a personal greeting. This value is only returned after an owner signs in. The application uses a Supabase email and password, not the owner's email provider password. Set Site URL to your exact production HTTPS address before inviting the owner. For the invitation flow, use the Supabase Users dashboard to invite the owner, bind that user's UUID and configure production before following the invitation. The private password setup form accepts Supabase invite and recovery links with an access token in the URL fragment. Never publish or forward these links.
+
+The Vercel preview build uses fictional days in temporary memory. It is isolated from production. Do not enter personal data into it. The production build always requires owner authentication.
