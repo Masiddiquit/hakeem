@@ -29,11 +29,16 @@ const newId = () => crypto.randomUUID();
 let timer;
 function say(msg) { clearTimeout(timer); $('#toast').textContent = msg; timer = setTimeout(() => $('#toast').textContent = '', 5500); }
 function openModal(name, s) {
+    modal.className=''
     modal.innerHTML = top(name, btn('cancel', 'Close', 'link')) + s + '<p role="alert" class="bad" id="error"></p>';
     if (!modal.open)
         modal.showModal();
 }
-const problem = e => modal.open ? $('#error').textContent = e.message : say(e.message);
+const problem = e => {
+ if(!modal.open)return say(e.message)
+ $('#error').textContent=e.message
+ $('#error').scrollIntoView?.({block:'nearest'})
+}
 async function api(method, body, suffix = '') {
     const r = await fetch('/api/records' + suffix, { method, cache: 'no-store', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: body && JSON.stringify(body) });
     const data = await r.json();
@@ -271,7 +276,8 @@ function render(){
  }).join('')
  const controls=ib('nav|Search','search','Search history')+ib('theme|'+(dark()?'Light':'Dark'),dark()?'sun':'moon','Change appearance')+ib('nav|Tasks','bell','Tasks')+big(target,call,glyph)
  const profile='<button data-act="profile" class="profile"><i>'+esc(initials())+'</i><span>'+who()+'<small>Personal space</small></span></button>'
- const dateControl=['Today','Timeline','History','Reports'].includes(view)?btn('choose',subtitle,'subtitle'):'<span class="subtitle">'+subtitle+'</span>'
+ const displayDate=view==='Today'?dayname+'<span class="extraDate">, '+date.slice(0,4)+'    /    New York</span>':subtitle
+ const dateControl=['Today','Timeline','History','Reports'].includes(view)?btn('choose',displayDate,'subtitle'):'<span class="subtitle">'+subtitle+'</span>'
  const small=btn('menu',brand,'flat')+ib('theme|'+(dark()?'Light':'Dark'),dark()?'sun':'moon','Change theme')+ib('nav|Tasks','bell','Upcoming tasks')
  const mobileNav=[['nav|Today','sun','Today'],['nav|History','calendar','History'],['add','plus','Add activity'],['nav|Assistant','sparkles','Assistant'],['menu','settings-2','All sections']].map(r=>ib(...r)).join('')
  app.innerHTML=`<aside>${brand}<nav>${menu}</nav><footer>${btn('mobile',ic('smartphone')+'iPhone views','flat')}${profile}</footer></aside>
@@ -285,21 +291,64 @@ function review(name, body, info, id = date) {
     pending = { id, body };
     openModal(name, '<p>' + esc(info) + '</p><div class="actions">' + btn('confirm', 'Approve & save', 'main') + btn('cancel', 'Cancel') + '</div>');
 }
+function workScreen(title,subtitle,content,side,asideTitle,asideText){
+ openModal(title,'')
+ modal.className='workScreen'
+ modal.innerHTML=`<header><div><h1>${title}</h1><p class="subtitle">${subtitle}</p></div>${btn('cancel',ic('x',18)+' Close','flat')}</header>
+ <div class="workGrid"><section class="card">${content}</section>
+ <div><section class="card summary">${side}</section><section class="card help"><h3>${asideTitle}</h3><p>${asideText}</p></section></div></div><p role="alert" class="bad" id="error"></p>`
+ modal.scrollTop=0
+}
+const metric=(name,value)=>'<div class="metric"><span>'+esc(name)+'</span><b>'+esc(value)+'</b></div>'
 function activity(r) {
-    const d = day();
-    if (!d.wake) {
-        bounds();
-        return;
+ const d=day()
+ if(!d.wake){bounds();return}
+ const start=r?.start||(d.sleep||date!==today()||preview?d.wake:local())
+ const category=r?.category||(/study/i.test(r?.name||'')?'Education':'')
+ const fields='<h2>Activity details</h2><form id="activity" class="stack">'+
+ field('name','Name',r?.name,'text','required maxlength="160"')+
+ '<div class="grid">'+select('type','Type',types,r?.type||'Work')+
+ field('category','Category',category,'text','maxlength="80" placeholder="Optional"')+'</div>'+
+ '<div class="grid dates">'+field('start','Start',start,'datetime-local','required')+field('end','End',r?.end,'datetime-local')+'</div>'+
+ '<div>'+select('state','Status',['Completed','In progress'],r?.end?'Completed':'In progress')+'</div>'+
+ '<label>Description<textarea name="notes" maxlength="3000" rows="3">'+esc(r?.notes)+'</textarea></label>'+
+ '<input type="hidden" name="id" value="'+esc(r?.id||newId())+'"><div class="flex">'+
+ (r?btn('delete|'+r.id,'Delete activity…','link bad'):btn('cancel','Cancel','link'))+
+ submit(ic('eye',17)+(r?'　 Preview correction':'　 Review activity'))+'</div></form>'
+ const side='<h2>'+(r?'Review correction':'Before you save')+'</h2><p>Check the times and duration. Activities that overlap will stay on the timeline.</p><div id="metrics"></div><button class="main" form="activity">'+(r?'Review changes':'Preview activity')+'</button>'
+ workScreen(r?'Edit activity':'New activity',dateLabel(date,false)+'    /    Eastern time',fields,side,'If another device edits this','Saving stops if a newer version exists. Copy your changes before reloading the day.')
+ const form=$('#activity'),f=form.elements
+ function update(){
+   let length='Open',delta='–'
+   try{
+    if(f.end.value){
+      const minutes=minute(f.end.value)-minute(f.start.value)
+      if(minutes<=0)throw Error()
+      length=fmt(minutes)
+      const diff=minutes-(r?duration(r,d):0)
+      delta=(diff>0?'+':diff<0?'−':'')+fmt(Math.abs(diff))
     }
-    const start = r?.start || (d.sleep || date !== today() || preview ? d.wake : local());
-    openModal(r ? 'Edit activity' : 'New activity', '<form id="activity" class="stack">' + field('name', 'Name', r?.name, 'text', 'required maxlength="160"') +
-        select('type', 'Type', types, r?.type || 'Work') +
-        '<div class="grid dates">' + field('start', 'Start', start, 'datetime-local', 'required') + field('end', 'End · optional', r?.end, 'datetime-local') + '</div>' +
-        '<label>Notes<textarea name="notes" maxlength="3000" rows="3">' + esc(r?.notes) + '</textarea></label><input type="hidden" name="id" value="' + esc(r?.id || newId()) + '">' +
-        '<div class="actions">' + submit('Review activity') + (r ? btn('delete|' + r.id, 'Delete…', 'bad') : '') + '</div></form>');
+   }catch{length='Check times'}
+   $('#metrics').innerHTML=metric('Previously ended',r?clock(r.end):'–')+metric('New end',clock(f.end.value))+metric('Duration',length)+metric('Change',delta)
+ }
+ form.oninput=e=>{
+   if(e.target===f.end)f.state.value=f.end.value?'Completed':'In progress'
+   if(e.target===f.state){
+    if(f.state.value==='In progress')f.end.value=''
+    else if(!f.end.value&&f.start.value)f.end.value=stamp(minute(f.start.value)+30)
+   }
+   update()
+ }
+ update()
+ f.name.focus({preventScroll:true})
 }
 function bounds() {
     const d = day();
+    if(isDemoDate()&&!d.sleep&&view==='Today'){reviewDay({...d,sleep:'2026-12-21T22:30'});return}
+    editBounds()
+}
+function editBounds(){
+    const d=day();
     openModal('Waking day', '<p>Choose the actual sleep date, even if it falls after midnight. Leave it blank to keep the day open.</p><form id="bounds" class="stack">' + select('status', 'Work status', statuses, d.status) + field('wake', 'Wake-up', d.wake || date + 'T' + (date === today() ? local().slice(11) : '07:00'), 'datetime-local', 'required') + field('sleep', 'Bedtime', d.sleep || (isDemoDate()?'2026-12-21T22:30':''), 'datetime-local') + '<div class="actions">' + btn('now', 'Use current bedtime') + submit('Review day') + '</div></form>');
 }
 function reviewDay(d) {
@@ -311,11 +360,47 @@ function reviewDay(d) {
     const open = d.items.filter(r => !r.end);
     const updated = closeDay(d, d.sleep);
     pending = { id: date, body: updated };
-    const gaps = totals(updated).runs.filter(r => r.k === 4);
-    openModal('Close your day', '<p>' + esc(d.status) + ' · ' + esc(d.wake.replace('T', ' ')) + ' to ' + esc(d.sleep.replace('T', ' ')) + '</p>' +
-        '<form id="close"><h3>' + open.length + ' open activities</h3>' + open.map(r => field(r.id, esc(r.name) + ' · end', d.sleep, 'datetime-local', 'required')).join('') +
-        '<p>' + gaps.length + ' unrecorded intervals at the proposed end times</p>' + gaps.map(g => '<small>' + stamp(g.a).replace('T', ' ') + ' – ' + clock(stamp(g.b)) + ' · ' + fmt(g.b - g.a) + '</small>').join('') + '<p>Any remaining gaps will stay as buffer. Email is not connected.</p><div class="actions">' + submit('Approve & close day') + btn('cancel', 'Go back') + '</div></form>');
+    const ready=totals(updated)
+    const controls='<h2>From wake-up to bedtime</h2><div class="grid"><div><p>Wake · '+pretty(date)+'</p><b>'+clock(d.wake)+'</b></div><div><p>Sleep · '+pretty(d.sleep.slice(0,10))+'</p><b>'+clock(d.sleep)+'</b></div></div>'+
+      '<form id="close"><h3>Finish open activities</h3>'+ (open.map(r=>'<div class="endrow">'+mark(catIcon(r),kindIndex(r))+field(r.id,esc(r.name)+' · from '+clock(r.start),d.sleep,'datetime-local','required')+'</div>').join('')||'<p>All activities have an end time.</p>')+
+      '<h3>Gaps to review</h3><div id="gaps"></div>'+btn('editBounds','Edit wake-up or bedtime','link')+'</form>'+
+      '<div class="inset"><b>'+ic('mail')+'　Daily recap</b><p>Open your report after saving to download it. Email delivery is not connected.</p></div>'
+    const side='<h2>Ready to close?</h2><p>Approval will finish the open activities at the times you choose and save bedtime. Remaining gaps count as buffer.</p><div id="metrics"></div><button class="main" form="close">'+ic('check',18)+'　 Approve & close day</button>'
+    workScreen('Close your day',dateLabel(date,false)+'    /    Review before saving',controls,side,'Going to bed past midnight?','The report belongs to the day you woke up. Choose tomorrow’s date for a bedtime after midnight.')
+    const sync=()=>{
+      const edits=val($('#close'))
+      try{
+       const current=validate({...updated,items:updated.items.map(r=>Object.hasOwn(edits,r.id)?{...r,end:edits[r.id]}:r)})
+       const {values,runs}=totals(current)
+       $('#metrics').innerHTML=metric('Time awake',fmt(ready.awake))+metric('Open activities',open.length)+metric('Unlogged time',fmt(values[4]))+metric('Report date',pretty(date))
+       $('#gaps').innerHTML=runs.filter(g=>g.k===4).map(g=>metric(clock(stamp(g.a))+' – '+clock(stamp(g.b)),fmt(g.b-g.a))).join('')||'<p>No gaps in this day.</p>'
+       $('#error').textContent=''
+      }catch(e){$('#error').textContent=e.message}
+    }
+    $('#close').oninput=sync
+    sync()
 }
+let voiceDrafts=[]
+function batchReview(){
+ if(!preview)return
+ date=today()
+ if(!voiceDrafts.length)voiceDrafts=day().items.filter(r=>['demo-1','demo-2','demo-3'].includes(r.id)).map((r,i)=>({...r,selected:true,notes:r.notes||['Arrived in Philadelphia at 9:30 AM.','Spoke with the supplier during the trip.','Packed rice orders after arriving in Philadelphia.'][i]}))
+ const entries=voiceDrafts.map((r,i)=>`<div class="draft"><input type="checkbox" aria-label="Select ${esc(r.name)}" data-index="${i}" ${r.selected?'checked':''}><div><h3>${esc(r.name)}</h3><b>${period(r)}　 /　 ${r.type}</b><p>${esc(r.notes)}</p></div>${btn('editDraft|'+i,'Edit','link')}</div>`).join('')
+ const content='<div class="flex voice">'+mark('mic')+'<div><h3>Your voice note</h3><small>English transcript　 ·　 18 seconds</small></div></div><div class="inset">“I left for Philadelphia at 7:30, got there at 9:30, spoke with the supplier from 8:30 to 9, then packed the rice orders until 12:30.”</div>'+top(voiceDrafts.length+' proposed activities',btn('selectDrafts','Select all','link'))+entries+btn('add','Type instead','')
+ const side='<h2>Before you save</h2><p>Approve one entry or the whole batch. This sample updates matching timeline rows. Unchecked changes stay in drafts.</p><div id="metrics"></div>'+btn('applyDrafts','Approve','main')
+ workScreen('Review activities','Voice note received from Telegram    /    Sample draft',content,side,'Overlap preserved','The trip and call stay on your timeline. Shared minutes count toward work once.')
+ modal.querySelectorAll('.draft input').forEach(el=>el.onchange=()=>{voiceDrafts[+el.dataset.index].selected=el.checked;draftStats()})
+ draftStats()
+}
+function draftStats(){
+ const chosen=voiceDrafts.filter(r=>r.selected)
+ const {values}=dayStats({...day(),items:chosen})
+ $('#metrics').innerHTML=metric('Date',pretty(date))+metric('Selected',chosen.length+' of '+voiceDrafts.length)+metric('Work',fmt(values[0]))+metric('Travel only',fmt(values[2]))
+ const button=modal.querySelector('[data-act="applyDrafts"]')
+ button.disabled=!chosen.length
+ button.textContent='Approve '+chosen.length+(chosen.length===1?' activity':' activities')
+}
+
 async function action(value) {
     const [k, a, id] = value.split('|');
     switch (k) {
@@ -331,7 +416,20 @@ async function action(value) {
           const t=tasks().find(x=>x.id===a)
           openModal('Review task','<p>'+esc(t.name)+'</p><div class="actions">'+btn('toggle|'+t.id,t.done?'Reopen':'Complete','main')+btn('removeTask|'+t.id,'Remove','bad')+'</div>');break
         }
-        case 'batch':openModal('Review activities',card('<p>Sample voice transcript</p><h3>“I left for Philadelphia at 7:30, got there at 9:30, spoke with the supplier from 8:30 to 9, then packed the rice orders until 12:30.”</h3>')+day().items.slice(1,4).map(r=>itemRow(r,day())).join('')+note('These examples are already on your timeline. Select a row to correct it.'));break;
+        case 'batch':batchReview();break
+        case 'selectDrafts':voiceDrafts.forEach(r=>r.selected=true);batchReview();break
+        case 'editDraft':{
+          const r=voiceDrafts[+a]
+          openModal('Edit draft','<form id="draftEdit" class="stack">'+field('name','Name',r.name,'text','required maxlength="160"')+field('start','Start',r.start,'datetime-local','required')+field('end','End',r.end,'datetime-local','required')+field('notes','Description',r.notes,'text','maxlength="3000"')+'<input type="hidden" name="index" value="'+a+'">'+submit('Update draft')+btn('batch','Back to review','link')+'</form>')
+          break
+        }
+        case 'applyDrafts':{
+          if(!preview)break
+          const chosen=voiceDrafts.filter(r=>r.selected).map(({selected,...r})=>r)
+          const changes=validate({...day(),items:[...day().items.filter(r=>!chosen.some(t=>t.id===r.id)),...chosen]})
+          voiceDrafts=voiceDrafts.filter(r=>!r.selected)
+          view='Timeline';await save(date,changes);break
+        }
         case 'nav':
             modal.close();
             document.documentElement.scrollTop=0;
@@ -346,6 +444,7 @@ async function action(value) {
         case 'add':
             activity();
             break;
+        case 'editBounds':editBounds();break;
         case 'bounds':
             bounds();
             break;
@@ -447,7 +546,16 @@ async function submitForm(form) {
             filter = values;
             render();
             break;
+        case 'draftEdit':{
+            const {index,...fields}=values
+            const draft={...voiceDrafts[+index],...fields}
+            validate({...day(),items:[draft]})
+            voiceDrafts[+index]=draft
+            batchReview();break
+        }
         case 'activity': {
+            if(!values.end&&values.state==='Completed')throw Error('Choose an end time or mark this activity in progress.')
+            delete values.state
             const d = day();
             const changes = validate({ ...d, items: [...d.items.filter(r => r.id !== values.id), values] });
             const old = d.items.find(x => x.id === values.id);

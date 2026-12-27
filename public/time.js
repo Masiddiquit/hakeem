@@ -44,7 +44,7 @@ export function validate(day) {
         throw Error('Bedtime must follow wake-up on this date or the next.');
     const seen = new Set();
     for (const r of items) {
-        if (typeof r.name !== 'string' || !r.name.trim() || r.name.length > 160 || typeof r.notes !== 'string' || r.notes.length > 3000 || !types.includes(r.type) || !usableId(r.id) || seen.has(r.id))
+        if ((r.category!==undefined&&(typeof r.category!=='string'||r.category.length>80))||typeof r.name !== 'string' || !r.name.trim() || r.name.length > 160 || typeof r.notes !== 'string' || r.notes.length > 3000 || !types.includes(r.type) || !usableId(r.id) || seen.has(r.id))
             throw Error('Check activity details.');
         seen.add(r.id);
         const a = minute(r.start), z = r.end ? minute(r.end) : null;
@@ -98,7 +98,7 @@ export function search(days, { from = '', to = '', at = '', until = '', type = '
         for (const r of day.items) {
             if (type && type !== r.type)
                 continue;
-            if (![r.name, r.notes, r.type, day.status].join(' ').toLowerCase().includes(q.trim().toLowerCase()))
+            if (![r.name, r.notes, r.category, r.type, day.status].join(' ').toLowerCase().includes(q.trim().toLowerCase()))
                 continue;
             const a = minute(r.start);
             const b = r.end ? minute(r.end) : day.date === stamp(now).slice(0, 10) ? Math.max(a + 1, now) : a + 1;

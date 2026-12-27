@@ -53,3 +53,9 @@ References — [Supabase Auth](https://supabase.com/docs/guides/auth), [row-leve
 Set OWNER_DISPLAY_NAME in the production environment if you want a personal greeting. This value is only returned after an owner signs in. The application uses a Supabase email and password, not the owner's email provider password. Set Site URL to your exact production HTTPS address before inviting the owner. For the invitation flow, use the Supabase Users dashboard to invite the owner, bind that user's UUID and configure production before following the invitation. The private password setup form accepts Supabase invite and recovery links with an access token in the URL fragment. Never publish or forward these links.
 
 The Vercel preview build uses fictional days in temporary memory. It is isolated from production. Do not enter personal data into it. The production build always requires owner authentication.
+
+## Invitation setup
+
+To choose your own password by email, configure the Supabase Authentication Site URL to the HTTPS origin of your deployment. From Authentication → Users, use **Send invitation** for your own address. Bind the invited account UUID in step 5, set the production variables, and deploy before opening the invitation. Use the link to set a password of 12 to 128 characters. Sign in again after saving. The sign-in email can be a Gmail address. Gmail inbox access and Google OAuth are separate.
+
+The optional server variable `OWNER_DISPLAY_NAME` controls the greeting. Keep owner-specific values outside version control.
