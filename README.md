@@ -2,7 +2,7 @@
 
 A private timeline for one person's waking day. Keep concurrent activities, look up a specific minute from last year, and download the results. Each installation belongs to one owner.
 
-**[Run a sample](#try-it-locally) · [Install your own instance](docs/INSTALL.md) · [Time accounting](docs/TIME.md) · [Integrations](docs/INTEGRATIONS.md) · [Security](SECURITY.md)**
+**[Run a sample](#try-it-locally) · [Install your own instance](docs/INSTALL.md) · [Time accounting](docs/TIME.md) · [Integrations](docs/INTEGRATIONS.md) · [Security](SECURITY.md) · [Testing](docs/QA.md)**
 
 ## What works
 
@@ -13,7 +13,7 @@ A private timeline for one person's waking day. Keep concurrent activities, look
 | Dashboard | Inspect a month or year, drill into a week or day, and export the selected period as CSV, HTML or a print-ready report. |
 | History | Filter activity titles and notes by words, dates, time of day and type. Find the activity occupying a minute even if it started the night before. |
 | Reports | Download a daily CSV with totals, a standalone HTML report, or use the print dialog to save a PDF. History exports just the matching rows. |
-| Tasks | Review due and overdue tasks. Add notes and start a linked timer when ready. Completing a task does not create a time entry. |
+| Tasks | Review due and overdue tasks. Edit titles, due dates and notes and start a linked timer when ready. Completing a task does not create a time entry. |
 | Settings | Manage your name, categories, custom types and statuses. Follow the system appearance or switch themes. Export all saved records as private JSON. |
 
 This release uses New York time. It has no public registration, analytics, third-party scripts or built-in AI credentials. No one else's installation is required.
@@ -27,7 +27,7 @@ npm test
 npm start
 ~~~
 
-Open [localhost:4180](http://127.0.0.1:4180). Demo entries are imaginary. Try **History → At time → 00:20** to see a shift overlapping a break. Reload to discard changes. Stop the server with Ctrl+C. There are no npm dependencies to install.
+Open [localhost:4180](http://127.0.0.1:4180). Demo entries are imaginary. Try **History → Search by date & time → At time → 00:20** to see a shift overlapping a break. Reload to discard changes. Stop the server with Ctrl+C. There are no npm dependencies to install.
 
 For a [persistent installation](docs/INSTALL.md), create **your own** Supabase and Vercel projects. The preview is separate from the deployed application. No production configuration is bundled with this repository.
 

@@ -56,7 +56,7 @@ const script=['time','ledger','icons','app'].map(n=>read('public/'+n+'.js').repl
 const date='2026-12-28', at=h=>date+'T'+h
 let now=minute(at('18:00')), w,doc,blob,download,printed=0,popup='',dialogs=0
 const routes=new Set(),forms=new Set(),faults=[]
-function boot(hash=''){
+function boot(hash='',demo=false){
  w?.close()
  w=new JSDOM(read('public/index.html'),{url:origin+'/'+hash,runScripts:'outside-only'}).window
  doc=w.document
@@ -86,7 +86,8 @@ function boot(hash=''){
      return response
    }finally{pending--}
  }
- w.eval('(()=>{'+script+'})()')
+ const client=demo?script.replace('const preview = false','const preview = true')+'\n'+read('scripts/seed.txt'):script
+ w.eval('(()=>{'+client+'})()')
 }
 const $=q=>doc.querySelector(q),root=()=>$('#reauth[open]')||($('#modal').open?$('#modal'):$('#app'))
 const text=()=>root().textContent
@@ -313,6 +314,74 @@ try{
  await act('logout');assert($('#login'));assert(!text().includes('QA Owner'))
  boot();await login();await nav('Timeline');await pick(date)
  assert.equal(totals()[5],'15h 30m')
+ // Verify individual shortcuts including duplicate targets in different panels.
+ // Expected effects are independent of their data-act values.
+ let checked=0
+ const check=async (node,selector)=>{
+   assert(node,selector)
+   await click(node)
+   assert($(selector),selector+' after '+node.textContent)
+   checked++
+ }
+ for(const [name,destination] of Object.entries({
+   Today:'#activity',Timeline:'#activity',History:'.page-Import',Dashboard:'.page-Timeline',
+   Search:'.page-History',Reports:'.page-Timeline',Tasks:'#task',Assistant:'#modal[open]',
+   Inbox:'.page-Settings',Memory:'.page-Search','Import data':'#file',Settings:'body.phoneMode'
+ })){
+   await nav(name)
+   assert($('main.page-'+name.split(' ')[0]))
+   await check($('.toolbar .cta'),destination)
+   if($('#modal').open)await act('cancel')
+   if(doc.body.classList.contains('phoneMode'))await act('mobile')
+ }
+ for(const [where,expected] of [
+   ['.toolbar .flat:nth-child(1)','.page-Search'],['.toolbar .flat:nth-child(3)','.page-Tasks'],
+   ['.mast button:first-child','#modal[open] nav'],['.mast button:last-child','.page-Tasks'],
+   ['.bottom button:nth-child(3)','#task'],['.bottom button:nth-child(4)','.page-Assistant'],
+   ['.bottom button:nth-child(3)','#activity'],['.bottom button:last-child','#modal[open] nav'],
+   ['.bottom button:first-child','.page-Today'],['.bottom button:nth-child(2)','.page-History']
+ ]){
+   await check($(where),expected)
+   if($('#modal').open)await act('cancel')
+ }
+ await nav('Timeline');await pick(date)
+ for(const [action,sel] of [['editBounds','#bounds'],['markRange','#dayRange'],['choose','#choose']]){
+   await check($('.dateTools [data-act="'+action+'"]'),sel);await act('cancel')
+ }
+ for(let i=1;i<=31;i++){
+   const d='2026-12-'+String(i).padStart(2,'0')
+   await act('choose')
+   await check($('.cal [data-act="pick|'+d+'"]'),'.page-Timeline')
+   assert.match($('.pick').textContent,new RegExp('Dec '+i+','))
+ }
+ await nav('Dashboard')
+ for(let i=1;i<=31;i++){
+   await check($('.splitChart button:nth-child('+i+')'),'.splitChart button:nth-child('+i+')[aria-pressed=true]')
+   assert.match($('#detailLine').textContent,new RegExp('Dec '+i+','))
+ }
+ for(let i=1;i<=12;i++){
+   set('month','0','change')
+   await check($('.ledgerGrid tbody tr:nth-child('+i+') button'),'.weekPick')
+   assert.equal($('#ledgerControls [name=month]').value,String(i))
+ }
+ await nav('Today');await act('add')
+ for(const state of ['Completed','On Hold','In Progress','Cancelled','Pending']){
+   await radio('state',state)
+   assert.equal($('#activity [name=state]:checked').value,state)
+   assert($('#stateHelp').textContent)
+ }
+ for(const type of ['Work','Personal','Break','Travel','Delivery']){
+   await radio('type',type)
+   assert.equal($('#activity [name=type]:checked').value,type)
+ }
+ await act('cancel')
+ await nav('Timeline');await pick(date)
+ for(const r of (await dbDay()).items){
+   await check($('.track[data-act="edit|'+date+'|'+r.id+'"]'),'#activity')
+   assert.equal($('#activity [name=name]').value,r.name)
+   await act('cancel')
+ }
+ console.log(checked,'additional shortcut, calendar, drill-down and row checks passed')
  session=''
  await nav('Settings');await act('reload');assert.match(text(),/Session expired/)
  await act('dismissRenew')
@@ -330,7 +399,13 @@ try{
  await db.exec('reset role; set role anon')
  await assert.rejects(db.exec('select * from hakeem_records'),/permission denied/)
  console.log('Backup, missing-day restore, conflict, pagination, logout, expiration and database isolation passed')
- const demo=['editDraft','applyDrafts','batch','reset','selectDrafts','draftEdit']
+ console.log(routes.size,'owner action names and',forms.size,'owner forms')
+ boot('',true)
+ await nav('Assistant');await act('batch')
+ await click($('.draft input'));assert.match(text(),/2 of 3/)
+ await act('selectDrafts');await act('editDraft|1');await submit('draftEdit',{name:'Updated sample'})
+ await act('applyDrafts');assert.match(text(),/Updated sample/)
+ const demo=['reset']
  const cases=[...script.matchAll(/case '([^']+)'\s*:/g)].map(m=>m[1])
  assert.deepEqual(cases.filter(k=>!demo.includes(k)&&!routes.has(k)&&!forms.has(k)),[])
  console.log(routes.size,'action names and',forms.size,'form IDs exercised')

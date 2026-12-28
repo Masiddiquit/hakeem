@@ -16,7 +16,7 @@ appearance();
 const esc = x => String(x ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 const pretty = d => new Date(d + 'T12:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 const clock = s => s ? ((+s.slice(11, 13) % 12) || 12) + s.slice(13, 16) + (+s.slice(11, 13) < 12 ? ' AM' : ' PM') : 'Open';
-const period = r => !r.start ? 'No time logged' : clock(r.start) + ' – ' + clock(r.end) + (r.end && r.start.slice(0, 10) !== r.end.slice(0, 10) ? ' ('+r.end.slice(0,10)+')' : '');
+const period = r => !r.start ? 'No time logged' : clock(r.start) + ' – ' + (r.end?clock(r.end):stateOf(r)==='Pending'?'Pending':'Open') + (r.end && r.start.slice(0, 10) !== r.end.slice(0, 10) ? ' ('+r.end.slice(0,10)+')' : '');
 const colors = ['#6aa89e','#c4a06c','#9a6b84','#7d8a3e','#7a776f','repeating-linear-gradient(45deg,#a8a49c 0 3px,#deddd9 3px 6px)'];
 const btn = (action, name, cls = '') => '<button type="button" class="' + cls + '" data-act="' + esc(action) + '">' + name + '</button>';
 const field = (name, label, value = '', type = 'text', extra = '') => '<label>' + label + '<input name="' + name + '" type="' + type + '" value="' + esc(value) + '" ' + extra + '></label>';
@@ -235,7 +235,7 @@ function timeline(d){
 function week(){
  const dates=Array.from({length:7},(_,i)=>nextDate(date,i-6))
  const cols=dates.map(s=>{
-  const d=records.get(s)?.body||empty(s)
+  const d=getDay(s)
   const {awake}=dayStats(d)
   const bars=awake?`<i style="height:${Math.min(85,awake/17)}%;background:var(--teal)" title="Awake · ${fmt(awake)}"></i>`:''
   return `<button class="column" data-act="day|${s}"><span class="stackbar"><b>${awake?fmt(awake):'–'}</b>${bars}</span><small>${pretty(s).slice(0,3)+' '+Number(s.slice(8))}</small></button>`
@@ -295,7 +295,7 @@ function render(){
  const liveHeading=+local().slice(11,13)
  const greet=preview?'evening':liveHeading<12?'morning':liveHeading<18?'afternoon':'evening'
  const titles={
- Today:['Good '+greet+', '+who(),dateLabel(date)+'    /    New York'],
+ Today:[date===today()?'Good '+greet+', '+who():'Day overview',dateLabel(date)+'    /    New York'],
  Timeline:['Timeline',dayname+'    /    '+dateStatus(d)+'    /    Eastern time','Log activity'],
  Dashboard:['Dashboard','Explore your hours and activity history.','Open timeline','nav|Timeline','align-start-vertical'],
  History:['History','Browse your waking days, including overnight entries.','Import data','nav|Import data','download'],
@@ -322,7 +322,7 @@ function render(){
  const mobileAction=['Dashboard','History','Search','Reports','Inbox','Memory','Assistant'].includes(view)?'<div class="mobile no-print">'+btn(target,call,'link')+'</div>':''
  const mobileNav=[['nav|Today','sun','Today'],['nav|History','calendar','History'],view==='Tasks'?['newTask','plus','Add task']:['add','plus','Add activity'],['nav|Assistant','sparkles','Assistant'],['menu','settings-2','All sections']].map(r=>ib(...r)).join('')
  app.innerHTML=`<aside>${brand}<nav>${menu}</nav><footer>${btn('mobile',ic('smartphone')+'iPhone views','flat')}${profile}</footer></aside>
- <main class="page-${view.split(' ')[0]}"><div class="mobile mast">${small}</div><header><div><h1>${title}</h1>${dateControl}</div><div class="toolbar">${controls}</div>${mobileAction}</header>
+ <main class="page-${view.split(' ')[0]}"><div class="mobile mast">${small}</div><header><div data-day-title="${date===today()?'Today':'Day overview'}"><h1>${title}</h1>${dateControl}</div><div class="toolbar">${controls}</div>${mobileAction}</header>
  ${['Today','Timeline'].includes(view)?dateTools(d):''}${views[view](d)}<div class="mobile bottom">${mobileNav}</div></main>
  ${preview?'<div class="proof"><b>HAKEEM　 /　 DESIGN REVIEW　 •　 SAMPLE DATA</b><span>Changes last until reload</span>'+btn('nav|Timeline','Timeline','link')+btn('nav|Reports','Reports','link')+'</div>':''}`
  if(view==='Dashboard')bindLedger()
