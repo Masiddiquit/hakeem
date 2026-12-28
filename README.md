@@ -8,8 +8,8 @@ A private timeline for one person's waking day. Keep concurrent activities, look
 
 | View | Use it to |
 | --- | --- |
-| Today | Set wake-up, work status and bedtime. See the time balance and recent activities. |
-| Timeline | Review concurrent work, personal time, breaks, travel and deliveries. Preview changes and confirm deletions. |
+| Today | Set wake-up, work status and bedtime. See full journey times and recent activities. |
+| Timeline | Review concurrent work, personal time, breaks, travel and deliveries. Hold or resume a timer, review all five statuses, preview changes and confirm deletions. |
 | History | Filter activity titles and notes by words, dates, time of day and type. Find the activity occupying a minute even if it started the night before. |
 | Reports | Download a daily CSV with totals, a standalone HTML report, or use the print dialog to save a PDF. History exports just the matching rows. |
 | Tasks | Keep a separate list of plans with due dates. Completing a task does not create a time entry. |

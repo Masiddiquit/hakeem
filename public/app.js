@@ -1,5 +1,5 @@
 import {icons} from './icons.js';
-import { local, nextDate, stamp, minute, fmt, empty, validate, closeDay, totals, search, csv, buckets, types, statuses } from './time.js';
+import { local, nextDate, stamp, minute, fmt, empty, validate, closeDay, totals, search, csv, buckets, types, statuses, stateOf, running, elapsed, activityStates, resumeEntry, isLive } from './time.js';
 const $ = s => document.querySelector(s), app = $('#app'), modal = $('#modal');
 const preview = false;
 const today = () => preview?'2026-12-21':local().slice(0,10);
@@ -14,11 +14,11 @@ appearance();
 const esc = x => String(x ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 const pretty = d => new Date(d + 'T12:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 const clock = s => s ? ((+s.slice(11, 13) % 12) || 12) + s.slice(13, 16) + (+s.slice(11, 13) < 12 ? ' AM' : ' PM') : 'Open';
-const period = r => clock(r.start) + ' – ' + clock(r.end) + (r.end && r.start.slice(0, 10) !== r.end.slice(0, 10) ? ' (+1 day)' : '');
+const period = r => !r.start ? 'No time logged' : clock(r.start) + ' – ' + clock(r.end) + (r.end && r.start.slice(0, 10) !== r.end.slice(0, 10) ? ' (+1 day)' : '');
 const colors = ['teal', 'purple', 'amber', 'red', 'slate'].map(x => 'var(--' + x + ')');
 const btn = (action, name, cls = '') => '<button type="button" class="' + cls + '" data-act="' + esc(action) + '">' + name + '</button>';
 const field = (name, label, value = '', type = 'text', extra = '') => '<label>' + label + '<input name="' + name + '" type="' + type + '" value="' + esc(value) + '" ' + extra + '></label>';
-const select = (name, label, values, v) => '<label>' + label + '<select name="' + name + '">' + values.map(a => '<option value="' + esc(a) + '" ' + (v === a ? 'selected' : '') + '>' + esc(a || 'All types') + '</option>').join('') + '</select></label>';
+const select = (name, label, values, v) => '<label>' + label + '<select name="' + name + '">' + values.map(a => '<option value="' + esc(a) + '" ' + (v === a ? 'selected' : '') + '>' + esc(a || (name==='state'?'All statuses':'All types')) + '</option>').join('') + '</select></label>';
 const card = s => '<section class="card">' + s + '</section>';
 const top = (a, b = '') => '<div class="flex"><h2>' + a + '</h2>' + b + '</div>';
 const days = () => [...records.values()].filter(r => r.id !== 'tasks').map(r => r.body).sort((a, b) => b.date.localeCompare(a.date));
@@ -57,6 +57,8 @@ async function load() {
             break;
     }
     records = new Map(all.map(r => [r.id, r]));
+    const previous=records.get(nextDate(today(),-1))?.body
+    if(date===today() && !records.has(date) && previous && isLive(previous,nowMin()))date=previous.date
 }
 function login(){
  const params=new URLSearchParams(location.hash.slice(1))
@@ -76,18 +78,18 @@ async function save(id, body) {
     say(preview ? 'Preview updated for this session.' : 'Saved.');
 }
 function row(r, withDay = false) {
-    const dur = r.end ? fmt(minute(r.end) - minute(r.start)) : 'Open';
+    const dur = r.end ? fmt(minute(r.end) - minute(r.start)) : stateOf(r);
     const co = colors[[0, 1, 1, 2, 3][types.indexOf(r.type)]];
-    return '<div class="row"><span class="dot" style="--co:' + co + '">' + icon(r.type) + '</span><div><strong>' + esc(r.name) + '</strong><small>' + (withDay ? pretty(r.start.slice(0, 10)) + ' · ' : '') + period(r) + ' · ' + esc(r.type) + '</small>' + (r.notes ? '<p class="notes">' + esc(r.notes) + '</p>' : '') + '</div><b>' + dur + '</b>' + btn('edit|' + (r.date || date) + '|' + r.id, 'Edit', 'link') + '</div>';
+    return '<div class="row"><span class="dot" style="--co:' + co + '">' + icon(r.type) + '</span><div><strong>' + esc(r.name) + '</strong><small>' + (withDay ? pretty(r.start?.slice(0, 10) || r.date) + ' · ' : '') + period(r) + ' · ' + esc(r.type) + ' · ' + esc(stateOf(r)) + '</small>' + (r.notes ? '<p class="notes">' + esc(r.notes) + '</p>' : '') + '</div><b>' + dur + '</b>' + btn('edit|' + (r.date || date) + '|' + r.id, 'Edit', 'link') + '</div>';
 }
 function resultRows() {
     const rows = search(days(), filter,nowMin());
-    const details = [filter.q, filter.type, filter.from && 'From ' + filter.from, filter.to && 'Through ' + filter.to, filter.at, filter.until].filter(Boolean).map(esc).join(' · ');
+    const details = [filter.q, filter.type, filter.state, filter.from && 'From ' + filter.from, filter.to && 'Through ' + filter.to, filter.at, filter.until].filter(Boolean).map(esc).join(' · ');
     return card(top(rows.length + ' matching activities') + '<p>' + details + '</p>' + rows.map(x => row(x, true)).join('') + (rows.length ? '' : '<p>Try a wider date range or clear filters.</p>'));
 }
 function advanced() {
     const f = filter;
-    const form = '<form id="find"><div class="grid filters">' + field('q', 'Activity or description', f.q, 'search') + select('type', 'Activity type', ['', ...types], f.type) + field('from', 'From date', f.from, 'date') + field('to', 'Through date', f.to, 'date') + field('at', 'At time or from', f.at, 'time') + field('until', 'Through time', f.until, 'time') + '</div><p>Use one time to see what was happening at that minute. Dates follow the calendar in Eastern time.</p><div class="actions"><button class="main">Search history</button>' + btn('range|30', 'Last 30 days') + btn('range|365', 'Last year') + btn('range|0', 'Clear') + '</div></form>';
+    const form = '<form id="find"><div class="grid filters">' + field('q', 'Activity or description', f.q, 'search') + select('type', 'Activity type', ['', ...types], f.type) + select('state','Activity status',['',...activityStates],f.state) + field('from', 'From date', f.from, 'date') + field('to', 'Through date', f.to, 'date') + field('at', 'At time or from', f.at, 'time') + field('until', 'Through time', f.until, 'time') + '</div><p>Use one time to see what was happening at that minute. Dates follow the calendar in Eastern time.</p><div class="actions"><button class="main">Search history</button>' + btn('range|30', 'Last 30 days') + btn('range|365', 'Last year') + btn('range|0', 'Clear') + '</div></form>';
     return card(top('Find an activity') + form) + reportButtons(true) + resultRows();
 }
 function reportButtons(filtered) {
@@ -106,9 +108,13 @@ function download(filename, data, type) {
 function exportCSV(matches) {
     const d = day();
     const found = matches ? search(days(), filter,nowMin()) : d.items.map(r => ({ ...r, date, status: d.status }));
-    const rows = [['Wake date', 'Day status', 'Activity', 'Type', 'Start (Eastern)', 'End (Eastern)', 'Elapsed minutes', 'Notes'], ...found.map(r => [r.date, r.status, r.name, r.type, r.start, r.end, r.end ? minute(r.end) - minute(r.start) : '', r.notes])];
-    if (!matches)
-        rows.push([], ['Wake', 'Sleep', 'Awake minutes', ...buckets.map(s => s + ' minutes')], [d.wake, d.sleep, totals(d).awake, ...totals(d).values]);
+    const rows = [['Wake date', 'Day status', 'Activity', 'Type', 'Category', 'Status', 'Start (Eastern)', 'End (Eastern)', 'Elapsed minutes', 'Notes'],
+        ...found.map(r => [r.date, r.status, r.name, r.type, r.category, stateOf(r), r.start, r.end, r.start && (r.end || isLive(records.get(r.date).body,nowMin())) ? duration(r,records.get(r.date).body) : '', r.notes])];
+    if (!matches) {
+        const {awake,values}=dayStats(d)
+        rows.push([], ['Wake', 'Sleep', 'Awake minutes', ...buckets.map(s => s + ' minutes')], [d.wake, d.sleep, awake, ...values],
+            ['Travel and delivery include overlapping activities. Personal time takes priority over work.'])
+    }
     download('Hakeem-' + (matches ? 'history' : date) + '.csv', csv(rows), 'text/csv;charset=utf-8');
 }
 function connections() {
@@ -144,63 +150,74 @@ const note=s=>'<div class="notice">'+ic('info')+'<span>'+s+'</span></div>'
 const actionRow=(name,sub,detail,im,i,act='')=>`<${act?'button type="button" data-act="'+esc(act)+'"':'div'} class="listrow">${mark(im,i)}<span class="grow"><strong>${esc(name)}</strong><small>${esc(sub)}</small></span><b>${esc(detail)}</b></${act?'button':'div'}>`
 const group=(title,rows,cls='')=>`<section class="card list ${cls}"><h2>${title}</h2>${rows.map(row=>actionRow(...row)).join('')}</section>`
 const divider=(a,b)=>'<div class="pair">'+a+b+'</div>'
-const sorted=d=>d.items.slice().sort((a,b)=>a.start.localeCompare(b.start))
-const duration=(r,d)=>r.end?minute(r.end)-minute(r.start):d.date===today()?Math.max(0,nowMin()-minute(r.start)):0
+const sorted=d=>d.items.slice().sort((a,b)=>(a.start||'').localeCompare(b.start||''))
+const duration=(r,d)=>elapsed(r,d,nowMin())
+const lengthLabel=(r,d)=>!r.start?'—':running(r)&&!isLive(d,nowMin())?'Open':fmt(duration(r,d))
 function itemRow(r,d){
- const label=clock(r.start).replace(/ (AM|PM)$/,x=>r.end&&clock(r.end).endsWith(x)?'':x)+' – '+(r.end?clock(r.end):d.date===today()?'now':'open')
- return actionRow(r.name,label+'    /    '+r.type,fmt(duration(r,d)),catIcon(r),kindIndex(r),'edit|'+d.date+'|'+r.id)
+ return actionRow(r.name,period(r)+' · '+stateOf(r),lengthLabel(r,d),catIcon(r),kindIndex(r),'edit|'+d.date+'|'+r.id)
 }
 function axes(d,awake){
  if(!d.wake||!awake)return ''
  return '<div class="axis">'+[0,1,2,3,4].map(i=>'<span>'+clock(stamp(minute(d.wake)+Math.round(awake*i/4)))+'</span>').join('')+'</div>'
 }
-function balance(d){
+const overlapHelp='Travel and delivery keep their full time. Personal time and breaks take priority over work.'
+function overview(d){
  const {runs,values,awake}=dayStats(d)
- const legend=buckets.map((k,i)=>'<div class="legend"><span>'+dot(i)+(i===1?'Personal & breaks':k)+'</span><b>'+fmt(values[i])+'</b></div>').join('')
- const bar='<div class="strip">'+runs.map(({a,b,k})=>`<span title="${buckets[k]} · ${fmt(b-a)}" style="flex:${b-a};background:${colors[k]}"></span>`).join('')+'</div>'
- let offset=0
- const arcs=values.map((v,i)=>{
-  const amount=awake?v*100/awake:0
-  const curve=amount?`<circle cx="82" cy="82" r="65" stroke="${colors[i]}" pathLength="100" stroke-dasharray="${Math.max(.1,amount-.68)} 100" stroke-dashoffset="-${offset+.34}"/>`:''
-  offset+=amount;return curve
- }).join('')
- const ring=`<div class="ring"><svg viewBox="0 0 164 164" fill="none" stroke-width="16"><circle cx="82" cy="82" r="65" stroke="var(--weak)"/>${arcs}</svg><div><b>${fmt(awake)}</b><small>awake</small></div></div>`
- return {awake,bar,legend,ring}
+ const legend=buckets.map((k,i)=>'<div class="legend"><span>'+dot(i)+k+'</span><b>'+fmt(values[i])+'</b></div>').join('')
+ const bar='<div class="strip">'+runs.map(({a,b,k})=>`<span title="${buckets[k]} · ${clock(stamp(a))} – ${clock(stamp(b))}" style="flex:${b-a};background:${colors[k]}"></span>`).join('')+'</div>'
+ return {awake,bar,legend,values}
+}
+function totalCards(d){
+ const {awake,values}=dayStats(d)
+ return '<div class="totals">'+[...values,awake].map((v,i)=>'<div><small>'+(i===5?'Awake':dot(i)+buckets[i])+'</small><b>'+fmt(v)+'</b></div>').join('')+'</div>'
 }
 function dashboard(d){
- const {awake,bar,legend,ring}=balance(d)
- const title=d.wake?clock(d.wake)+'   –   '+(d.sleep?clock(d.sleep):d.date===today()?clock(stamp(nowMin())):'open'):'Set your wake-up time'
+ const {awake,bar,legend}=overview(d)
+ const title=d.wake?clock(d.wake)+'   –   '+(d.sleep?clock(d.sleep):isLive(d,nowMin())?clock(stamp(nowMin())):'open'):'Set your wake-up time'
  const end=big('bounds',!d.wake?'Start day':d.sleep?'Edit day':'End day',!d.wake?'sun':'moon')
  const total=fmt(awake)+(awake&&!(awake%60)?' 00m':'')
+ const quick=activeControls(d)
  const recent=sorted(d).reverse().slice(0,4).map(r=>itemRow(r,d)).join('')
  return `<section class="hero"><div><div class="cap">TIME AWAKE</div><b>${total}</b><span>${title}</span></div>${end}</section>
  <section class="card glance">${top('Day at a glance',btn('nav|Timeline','View timeline','link'))}${bar}${axes(d,awake)}</section>
- <div class="split"><section class="card recent">${top('Recent activities',btn('nav|Timeline','See all','link'))}${recent||emptyView('Start a new day','Choose your waking time to begin.', 'bounds')}</section>
- <section class="card timebalance"><h2>Time balance</h2><div class="mobile">${bar}</div>${ring}<div>${legend}</div></section>
+ ${quick?'<section class="card liveList"><h2>Open & pending</h2>'+quick+'</section>':''}
+ <div class="split"><section class="card recent">${top('Recent activities',btn('nav|Timeline','See all','link'))}${recent||(d.wake?emptyView('No activities yet','Log your first activity.', 'add'):emptyView('Start a new day','Choose your waking time to begin.', 'bounds'))}</section>
+ <section class="card timebalance"><h2>Activity totals</h2><div class="mobile">${bar}</div><div>${legend}</div><small>${overlapHelp}</small></section>
  <div class="mobile shortcuts">${end}${btn('nav|Timeline','View full timeline','link')}</div></div>`
 }
 const emptyView=(title,msg,act)=>`<div class="empty">${mark('sunrise')}<h3>${esc(title)}</h3><p>${esc(msg)}</p>${act?btn(act,'Get started','link'):''}</div>`
+function activeControls(d){
+ const attention=d.items.filter(r=>running(r)||(['Pending','On Hold'].includes(stateOf(r))&&!d.items.some(x=>x.resumedFrom===r.id)))
+ return attention.map(r=>{
+   const act=running(r)?'Hold':stateOf(r)==='On Hold'?'Resume':'Start'
+   return '<div class="liveRow"><div><strong>'+esc(r.name)+'</strong><small>'+stateOf(r)+' · '+period(r)+'</small></div>'+btn('quickState|'+act+'|'+r.id,act)+(running(r)?btn('quickState|Finish|'+r.id,'Finish'):'')+'</div>'
+ }).join('')
+}
 function timeline(d){
  if(!d.wake)return card(emptyView('Your timeline is ready','Set wake-up time to begin this day.','bounds'))
- const {awake,runs,values}=dayStats(d),begin=minute(d.wake),scale=Math.max(awake,1)
- const rows=sorted(d).map(r=>({...r,k:kindIndex(r),a:minute(r.start),minutes:duration(r,d)}))
+ const {awake,runs}=dayStats(d),begin=minute(d.wake),scale=Math.max(awake,1)
+ const rows=sorted(d).map(r=>({...r,k:kindIndex(r),a:r.start?minute(r.start):begin,minutes:duration(r,d)}))
  for(const {a,b,k} of runs.filter(r=>r.k===4))rows.push({name:'Unlogged time',start:stamp(a),end:stamp(b),k,a,minutes:b-a})
- const ticks='<i></i>'.repeat(5)
- const axis='<div class="ticks">'+ticks+'</div>'
+ const axis='<div class="ticks">'+'<i></i>'.repeat(5)+'</div>'
  const table=rows.sort((a,b)=>a.a-b.a).map(r=>{
-   const desc=r.name+' · '+period(r)+' · '+(r.type||'Buffer')+(r.notes?' · '+r.notes:'')
-   return `<button type="button" class="track" data-act="${r.id?'edit|'+date+'|'+esc(r.id):'gap|'+r.a+'|'+r.minutes}" title="${esc(desc)}"><time>${clock(r.start)}</time><strong>${dot(r.k)}<span>${esc(r.name)}</span></strong><span class="rail">${axis}<span class="block" style="--co:${colors[r.k]};left:${100*(r.a-begin)/scale}%;width:${100*r.minutes/scale}%"></span></span><b>${r.end?fmt(r.minutes):fmt(r.minutes)+' •'}</b></button>`
+   const desc=period(r)+' · '+(r.type||'Buffer')+(r.category?' · '+r.category:'')+(r.notes?' · '+r.notes:'')
+   const block=r.minutes?`<span class="block" style="--co:${colors[r.k]};left:${100*(r.a-begin)/scale}%;width:${100*r.minutes/scale}%"></span>`:''
+   const activity=r.id?stateOf(r):'Log activity'
+   const flag=r.id && running(r) && !isLive(d,nowMin())?' · Check end':''
+   return `<button type="button" class="track" data-act="${r.id?'edit|'+date+'|'+esc(r.id):'gap|'+r.a+'|'+r.minutes}" title="${esc(desc)}"><time>${r.start?clock(r.start):'—'}<small>${r.end?clock(r.end):''}</small></time><strong>${dot(r.k)}<span>${esc(r.name)}<small>${esc(r.category||r.type||'Buffer')} · ${esc(activity+flag)}</small></span></strong><span class="rail">${axis}${block}</span><b>${lengthLabel(r,d)}</b></button>`
  }).join('')
- const trip=rows.filter(r=>r.k===2).reduce((s,r)=>s+r.minutes,0)
- const hint=isDemoDate()&&trip===120&&values[2]===90&&rows.some(r=>r.name==='Supplier call')?'The trip lasted 2 hours. The supplier call counts as work, so only 1h 30m of travel fills the day.':trip>values[2]?'Travel overlaps other activities. Only '+fmt(values[2])+' is added to the daily balance.':'Select an activity to inspect or edit it. Select an unlogged interval to fill the gap.'
- return `<section class="card schedule"><div class="track titles"><span>START</span><span>ACTIVITY</span><div class="rail">${axes(d,awake)}</div><span>DURATION</span></div>${table||emptyView('No intervals yet','Log an activity to see its duration.','add')}</section>${note(hint)}<div class="tools no-print">${btn('bounds','Wake, sleep & work status','link')}${btn('nav|Reports','Download report','link')}</div>`
+ const quick=activeControls(d)
+ return `<section class="card dayTotals">${totalCards(d)}<small>${overlapHelp}</small></section>
+ ${quick?'<section class="card liveList"><h2>Open & pending</h2>'+quick+'</section>':''}
+ <section class="card schedule"><div class="track titles"><span>TIME</span><span>ACTIVITY</span><div class="rail">${axes(d,awake)}</div><span>DURATION</span></div>${table||emptyView('No intervals yet','Log an activity to see its duration.','add')}</section>
+ <div class="tools no-print">${btn('bounds','Wake, sleep & work status','link')}${btn('nav|Reports','Download report','link')}</div>`
 }
 function week(){
  const dates=Array.from({length:7},(_,i)=>nextDate(date,i-6))
  const cols=dates.map(s=>{
   const d=records.get(s)?.body||empty(s)
-  const {awake,values}=dayStats(d)
-  const bars=values.map((v,i)=>v?`<i style="height:${v/15}%;background:${colors[i]}" title="${buckets[i]} · ${fmt(v)}"></i>`:'').join('')
+  const {awake}=dayStats(d)
+  const bars=awake?`<i style="height:${Math.min(85,awake/17)}%;background:var(--teal)" title="Awake · ${fmt(awake)}"></i>`:''
   return `<button class="column" data-act="day|${s}"><span class="stackbar"><b>${awake?fmt(awake):'–'}</b>${bars}</span><small>${pretty(s).slice(0,3)+' '+Number(s.slice(8))}</small></button>`
  }).join('')
  return `<section class="card week">${top(dateLabel(dates[0],false).split(', ')[1]+' – '+(dates[0].slice(5,7)===date.slice(5,7)?Number(date.slice(8)):dateLabel(date,false).split(', ')[1]),btn('choose','Time awake','link'))}<div class="columns">${cols}</div></section>`
@@ -211,31 +228,30 @@ function historyView(){
  return week()+'<div class="split hist">'+group('Recent days',recent)+searchPanel+'</div>'
 }
 function report(){
- const d=day(),{bar,awake}=balance(d)
- const values=dayStats(d).values
- const lines=sorted(d).map(r=>`<div class="emailrow"><span>${clock(r.start)}</span><strong>${dot(kindIndex(r))}${esc(r.name)}</strong><span>${esc(r.type)}</span><b>${fmt(duration(r,d))}</b></div>`).join('')
+ const d=day(),{bar,awake}=overview(d)
+ const lines=sorted(d).map(r=>`<div class="emailrow"><span>${r.start?clock(r.start):"—"}<small>${r.end?clock(r.end):""}</small></span><strong>${dot(kindIndex(r))}${esc(r.name)}<small>${esc(stateOf(r))} · ${esc(r.category||r.type)}</small></strong><span>${esc(r.type)}</span><b>${lengthLabel(r,d)}</b></div>`).join('')
  const tomorrow=tasks().filter(t=>!t.done&&t.due===nextDate(date)).map(t=>esc(t.name)).join(' · ')
- return `<div class="recap"><div class="no-print"><h1>Your evening<br>recap</h1><p>${preview?'Design sample. No email will be sent.':'Review your waking day and download a copy. Email is not connected.'}</p>${reportButtons(false)}${btn('choose','Change day','link')}</div><section class="card email"><div class="flex">${brand}<small>${dateLabel(date).toUpperCase()}</small></div><div class="emailhero"><h2>Your day in review</h2>${d.wake?clock(d.wake)+' to '+clock(d.sleep)+'   •   '+fmt(awake)+' awake':'No time recorded'}</div>${bar}<div class="emailvals">${values.map((v,i)=>'<div>'+dot(i)+buckets[i]+'<b>'+fmt(v)+'</b></div>').join('')}</div><h2>Your timeline</h2>${lines}<h3>Tomorrow</h3><p>${tomorrow||'No planned tasks'}</p>${btn('nav|Timeline','Open my day in Hakeem','link')}</section></div>`
+ return `<div class="recap"><div class="no-print"><h1>Your evening<br>recap</h1><p>${preview?'Design sample. No email will be sent.':'Review your waking day and download a copy. Email is not connected.'}</p>${reportButtons(false)}${btn('choose','Change day','link')}</div><section class="card email"><div class="flex">${brand}<small>${dateLabel(date).toUpperCase()}</small></div><div class="emailhero"><h2>Your day in review</h2>${d.wake?clock(d.wake)+' to '+(d.sleep?clock(d.sleep):'open (partial)')+'   •   '+fmt(awake)+' awake':'No time recorded'}</div>${bar}${totalCards(d)}<small>${overlapHelp}</small><h2>Your timeline</h2>${lines}<h3>Tomorrow</h3><p>${tomorrow||'No planned tasks'}</p>${btn('nav|Timeline','Open my day in Hakeem','link')}</section></div>`
 }
 function tasksPage(){
  const list=tasks().map(r=>[r.name,r.done?'Completed':r.due?pretty(r.due):'No due date',r.done?'Done':r.due===nextDate(date)?'Tomorrow':'Open',r.done?'circle-check':/call/i.test(r.name)?'phone':/assign/i.test(r.name)?'graduation-cap':'package',r.done?-1:0,'taskDetail|'+r.id])
  return divider(list.length?group('Upcoming',list):card(emptyView('No tasks yet','Add a task with an optional due date.','newTask')),group('Personal tools',[
- ['Calendar','Meetings and classes','Setup','calendar',1,'connections'],['Expenses','Find receipts in your notes','Search','wallet',2,'nav|Search'],['Routines','Prayer, health and exercise','Open','heart',3,'nav|Timeline'],['Notes & documents','Study, research and shopping lists','Search','files',0,'nav|Search']]))+note('Adding a due date leaves the activity timeline unchanged. Start an entry when you begin.')
+ ['Calendar','Meetings and classes','Details','calendar',1,'connections'],['Expenses','Find receipts in your notes','Search','wallet',2,'nav|Search'],['Daily activities','Prayer, health and exercise','Open','heart',3,'nav|Timeline'],['Notes & documents','Study, research and shopping lists','Search','files',0,'nav|Search']]))+note('Adding a due date leaves the activity timeline unchanged. Start an entry when you begin.')
 }
 function settings(){
  const pictures=['System','Light','Dark'].map(x=>`<button data-act="theme|${x}" class="skin ${theme===x?'chosen':''}"><i class="${x}"></i><span>${x}${ic(theme===x?'circle-check':'circle')}</span></button>`).join('')
  return card('<h2>Appearance</h2><div class="skins">'+pictures+'</div>')+divider(group('Connections',[
- ['Personal Gmail','Daily recap and inbox','Details','mail',0,'connections'],['University email','School authorization required','Details','graduation-cap',1,'connections'],['Hermes on Dell','Manage devices and sign-ins','Details','monitor',2,'connections'],['Email design','Once per approved bedtime','Preview','moon',0,'nav|Reports']]),group('Your data',[
+ ['Personal Gmail','Daily recap and inbox','Details','mail',0,'connections'],['University email','School authorization required','Details','graduation-cap',1,'connections'],['Hermes','Not linked to this tracker','Details','monitor',2,'connections'],['Email design','Once per approved bedtime','Preview','moon',0,'nav|Reports']]),group('Your data',[
  ['Private profile','Only you can view your timeline','Account','user',0,'profile'],['Memory & history','View personal preferences','Manage','brain',1,'nav|Memory'],['Data portability','Download a personal backup','Export','download',2,'backup'],[preview?'Reset preview':'Sign out',preview?'Clear the temporary workspace':'Close this session',preview?'Reset':'Sign out','log-out',3,preview?'reset':'logout']]))
 }
 function assistant(){
  return divider(group('Recent conversations',preview?[
  ['Record my morning','Telegram   /   3 draft activities','Review','mic',-1,'batch'],['When did I leave the warehouse?','Desktop   /   Matched one activity','4:15 PM','monitor',0,'nav|Timeline'],['Move my study session','WhatsApp   /   Pending review','Review','history',1,'edit|2026-12-21|demo-9'],['Summarize my day','iPhone   /   Review open activities','Open','moon',2,'bounds']]:[['No conversations yet','Hermes is not connected.','Details','mic',-1,'connections']]),group('Ways to connect',[
- ['Hermes Mobile','Private connection to the Dell','Setup','smartphone',-1,'connections'],['Desktop & terminal','One local agent','Setup','monitor',-1,'connections'],['Telegram','Personal chat only','Setup','send',-1,'connections'],['WhatsApp','Dedicated number','Setup','message-circle',-1,'connections']]))+note(preview?'Sample conversations show the review process. No messages are sent.':'Connect Hermes before using voice or chat. Activity entry is available now.')
+ ['Hermes Mobile','Private connection to the Dell','Details','smartphone',-1,'connections'],['Desktop & terminal','One local agent','Details','monitor',-1,'connections'],['Telegram','Personal chat only','Details','send',-1,'connections'],['WhatsApp','Dedicated number','Details','message-circle',-1,'connections']]))+note(preview?'Sample conversations show the review process. No messages are sent.':'Hermes integration is planned. Log activities directly in Timeline for now.')
 }
 function inbox(){
  return divider(group('Recent threads',preview?[
- ['Updated course schedule','University   /   4 messages','Action needed','graduation-cap',1],['Delivery window confirmed','Personal Gmail   /   3 messages','Tomorrow','truck',0],['Gym membership receipt','Personal Gmail   /   1 message','Receipt','receipt',2],['Library hours for winter break','University   /   2 messages','Read later','book-open',1]]:[['No accounts linked','Email sync is not active.','Setup','mail',-1,'connections']]),
+ ['Updated course schedule','University   /   4 messages','Action needed','graduation-cap',1],['Delivery window confirmed','Personal Gmail   /   3 messages','Tomorrow','truck',0],['Gym membership receipt','Personal Gmail   /   1 message','Receipt','receipt',2],['Library hours for winter break','University   /   2 messages','Read later','book-open',1]]:[['No accounts linked','Email sync is not active.','Details','mail',-1,'connections']]),
  group(preview?'Updated course schedule':'Mail accounts',preview?[
  ['What changed','Tuesday’s class moved to 6 PM.','','calendar',1],['Next action','Confirm that you can attend.','','list-checks',0],['Suggested reply','Thank you. I can attend at 6 PM.','','pencil',-1],['Review reply','Check recipient and full message.','Draft','send',-1]]:[['Personal Gmail','No permission granted','','mail',0],['University email','No permission granted','','graduation-cap',1]]))+note('Messages stay in the original mailbox. No email accounts are connected.')
 }
@@ -300,47 +316,83 @@ function workScreen(title,subtitle,content,side,asideTitle,asideText){
  modal.scrollTop=0
 }
 const metric=(name,value)=>'<div class="metric"><span>'+esc(name)+'</span><b>'+esc(value)+'</b></div>'
-function activity(r) {
+function activity(r, mode='', gap=null) {
  const d=day()
  if(!d.wake){bounds();return}
- const start=r?.start||(d.sleep||date!==today()||preview?d.wake:local())
- const category=r?.category||(/study/i.test(r?.name||'')?'Education':'')
+ const current=stamp(nowMin())
+ const inDay=current>=d.wake && (!d.sleep || current<=d.sleep) && current.slice(0,10)<=nextDate(date)
+ const newStart=inDay && !d.sleep ? current : ''
+ const continuing=mode==='Resume'||(mode==='Start'&&r.start)
+ const start=gap?.start??(continuing||mode==='Start'?newStart:r?.start??newStart)
+ const stop=mode==='Hold'||mode==='Finish'
+ const end=gap?.end??(stop && inDay && current>start?current:continuing?'':r?.end||'')
+ const state=gap?'Completed':stop?(mode==='Hold'?'On Hold':'Completed'):continuing||mode==='Start'?'In Progress':r?stateOf(r):d.sleep?'Completed':'In Progress'
+ const choices=(key,options,current)=>options.map(x=>'<label><input type="radio" name="'+key+'" value="'+x+'" '+(x===current?'checked':'')+'><span>'+x+'</span></label>').join('')
+ const states=choices('state',activityStates,state)
+ const categories=[...new Set(['Operations','Admin','Marketing','Web Designing','Education',...days().flatMap(y=>y.items.map(x=>x.category).filter(Boolean))])]
+ const timeField=(key,label,value)=>'<div>'+field(key,label,value,'datetime-local')+'<div class="timeActions"><button type="button" data-now="'+key+'" '+(inDay?'':'disabled')+'>Now</button><button type="button" data-clear="'+key+'">Clear</button></div></div>'
  const fields='<h2>Activity details</h2><form id="activity" class="stack">'+
- field('name','Name',r?.name,'text','required maxlength="160"')+
- '<div class="grid">'+select('type','Type',types,r?.type||'Work')+
- field('category','Category',category,'text','maxlength="80" placeholder="Optional"')+'</div>'+
- '<div class="grid dates">'+field('start','Start',start,'datetime-local','required')+field('end','End',r?.end,'datetime-local')+'</div>'+
- '<div>'+select('state','Status',['Completed','In progress'],r?.end?'Completed':'In progress')+'</div>'+
- '<label>Description<textarea name="notes" maxlength="3000" rows="3">'+esc(r?.notes)+'</textarea></label>'+
- '<input type="hidden" name="id" value="'+esc(r?.id||newId())+'"><div class="flex">'+
- (r?btn('delete|'+r.id,'Delete activity…','link bad'):btn('cancel','Cancel','link'))+
- submit(ic('eye',17)+(r?'　 Preview correction':'　 Review activity'))+'</div></form>'
- const side='<h2>'+(r?'Review correction':'Before you save')+'</h2><p>Check the times and duration. Activities that overlap will stay on the timeline.</p><div id="metrics"></div><button class="main" form="activity">'+(r?'Review changes':'Preview activity')+'</button>'
- workScreen(r?'Edit activity':'New activity',dateLabel(date,false)+'    /    Eastern time',fields,side,'If another device edits this','Saving stops if a newer version exists. Copy your changes before reloading the day.')
+ field('name','Name',r?.name,'text','required maxlength="160" placeholder="What are you doing?"')+
+ field('category','Category',r?.category,'text','list="categories" maxlength="80" placeholder="Choose or type a category"')+
+ '<fieldset class="states"><legend>Activity type</legend><div>'+choices('type',types,r?.type||'Work')+'</div></fieldset>'+
+ '<datalist id="categories">'+categories.map(c=>'<option value="'+esc(c)+'"></option>').join('')+'</datalist>'+
+ '<fieldset class="states"><legend>Status</legend><div>'+states+'</div><small id="stateHelp" aria-live="polite"></small></fieldset>'+
+ '<div class="grid dates">'+timeField('start','Start',start)+timeField('end','End',end)+'</div>'+
+ '<label>Notes<textarea name="notes" maxlength="3000" rows="3" placeholder="Add details if needed">'+esc(r?.notes)+'</textarea></label>'+
+ '<input type="hidden" name="id" value="'+esc(continuing?newId():r?.id||newId())+'">'+
+ (continuing||r?.resumedFrom?'<input type="hidden" name="resumedFrom" value="'+esc(continuing?r.id:r.resumedFrom)+'">':'')+
+ '<div class="flex">'+(r&&!continuing?btn('delete|'+r.id,'Delete activity…','link bad'):btn('cancel','Cancel','link'))+
+ submit(ic('eye',17)+'　 Review activity')+'</div></form>'
+ const side='<h2>Before you save</h2><div id="metrics" aria-live="polite"></div><button class="main" form="activity">Review activity</button>'
+ workScreen(mode?mode+' activity':r?'Edit activity':'New activity',dateLabel(date,false)+'    /    Eastern time',fields,side,'Overlapping activities',overlapHelp+' Starting another activity keeps existing timers running.')
  const form=$('#activity'),f=form.elements
- function update(){
-   let length='Open',delta='–'
-   try{
-    if(f.end.value){
-      const minutes=minute(f.end.value)-minute(f.start.value)
-      if(minutes<=0)throw Error()
-      length=fmt(minutes)
-      const diff=minutes-(r?duration(r,d):0)
-      delta=(diff>0?'+':diff<0?'−':'')+fmt(Math.abs(diff))
-    }
-   }catch{length='Check times'}
-   $('#metrics').innerHTML=metric('Previously ended',r?clock(r.end):'–')+metric('New end',clock(f.end.value))+metric('Duration',length)+metric('Change',delta)
+ const hints={
+  'Pending':'Leave the times blank for a plan. Enter both times to keep work already done.',
+  'In Progress':'The timer runs from Start until you hold or finish it.',
+  'On Hold':'Set the time you paused. Resume later without counting the gap.',
+  'Completed':'Enter the actual end time or use Now.',
+  'Cancelled':'Time already spent still counts. Leave both times blank if never started.'
  }
+ function update(){
+   const status=f.state.value
+   $('#stateHelp').textContent=hints[status]
+   let length='—'
+   try{
+    const a=f.start.value?minute(f.start.value):null
+    const b=f.end.value?minute(f.end.value):null
+    if(a!==null&&b!==null)length=b>a?fmt(b-a):'Check times'
+    else if(a!==null)length=status==='In Progress'?(inDay&&a<=nowMin()?fmt(nowMin()-a)+' so far':'Open'):'Enter end'
+    else if(b!==null)length='Enter start'
+   }catch{length='Check times'}
+   $('#metrics').innerHTML=metric('Status',status)+metric('Start',f.start.value?clock(f.start.value):'—')+metric('End',f.end.value?clock(f.end.value)+(f.end.value.slice(0,10)!==date?' (+1 day)':''):'—')+metric('Duration',length)
+ }
+ let suggestedStart=!r&&!gap
  form.oninput=e=>{
-   if(e.target===f.end)f.state.value=f.end.value?'Completed':'In progress'
-   if(e.target===f.state){
-    if(f.state.value==='In progress')f.end.value=''
-    else if(!f.end.value&&f.start.value)f.end.value=stamp(minute(f.start.value)+30)
+   if(e.target===f.start)suggestedStart=false
+   if(e.target===f.category && !r){
+     const category=f.category.value.trim().toLowerCase()
+     const prior=days().flatMap(d=>d.items).find(item=>item.category?.toLowerCase()===category)
+     const matched=types.find(x=>x.toLowerCase()===category)||prior?.type
+     if(matched)f.type.value=matched
+   }
+   if(e.target===f.end && f.end.value && f.state.value==='In Progress')f.state.value='Completed'
+   if(e.target.name==='state'){
+    if(f.state.value==='In Progress'){
+      f.end.value=''
+      if(!f.start.value)f.start.value=newStart
+    }
+    if(['Pending','Cancelled'].includes(f.state.value)&&suggestedStart&&!f.end.value)f.start.value=''
+    if(!f.start.value&&suggestedStart&&['Completed','On Hold'].includes(f.state.value))f.start.value=newStart
    }
    update()
  }
+ form.querySelectorAll('[data-now],[data-clear]').forEach(button=>button.onclick=()=>{
+    const input=f[button.dataset.now||button.dataset.clear]
+    input.value=button.dataset.now?stamp(nowMin()):''
+    input.dispatchEvent(new Event('input',{bubbles:true}))
+ })
  update()
- f.name.focus({preventScroll:true})
+ if(!mode)f.name.focus({preventScroll:true})
 }
 function bounds() {
     const d = day();
@@ -357,7 +409,7 @@ function reviewDay(d) {
         review('Review day', d, d.status + ' · Wake at ' + d.wake.replace('T', ' ') + (day().sleep ? '\nPreviously completed activities will stay closed.' : ''));
         return;
     }
-    const open = d.items.filter(r => !r.end);
+    const open = d.items.filter(running);
     const updated = closeDay(d, d.sleep);
     pending = { id: date, body: updated };
     const ready=totals(updated)
@@ -372,7 +424,7 @@ function reviewDay(d) {
       try{
        const current=validate({...updated,items:updated.items.map(r=>Object.hasOwn(edits,r.id)?{...r,end:edits[r.id]}:r)})
        const {values,runs}=totals(current)
-       $('#metrics').innerHTML=metric('Time awake',fmt(ready.awake))+metric('Open activities',open.length)+metric('Unlogged time',fmt(values[4]))+metric('Report date',pretty(date))
+       $('#metrics').innerHTML=metric('Time awake',fmt(ready.awake))+metric('Productive',fmt(values[0]))+metric('Personal & breaks',fmt(values[1]))+metric('Time travelled',fmt(values[2]))+metric('Delivery',fmt(values[3]))+metric('Open activities',open.length)+metric('Unlogged time',fmt(values[4]))+metric('Report date',pretty(date))
        $('#gaps').innerHTML=runs.filter(g=>g.k===4).map(g=>metric(clock(stamp(g.a))+' – '+clock(stamp(g.b)),fmt(g.b-g.a))).join('')||'<p>No gaps in this day.</p>'
        $('#error').textContent=''
       }catch(e){$('#error').textContent=e.message}
@@ -395,7 +447,7 @@ function batchReview(){
 function draftStats(){
  const chosen=voiceDrafts.filter(r=>r.selected)
  const {values}=dayStats({...day(),items:chosen})
- $('#metrics').innerHTML=metric('Date',pretty(date))+metric('Selected',chosen.length+' of '+voiceDrafts.length)+metric('Work',fmt(values[0]))+metric('Travel only',fmt(values[2]))
+ $('#metrics').innerHTML=metric('Date',pretty(date))+metric('Selected',chosen.length+' of '+voiceDrafts.length)+metric('Productive',fmt(values[0]))+metric('Time travelled',fmt(values[2]))+metric('Delivery',fmt(values[3]))
  const button=modal.querySelector('[data-act="applyDrafts"]')
  button.disabled=!chosen.length
  button.textContent='Approve '+chosen.length+(chosen.length===1?' activity':' activities')
@@ -411,7 +463,8 @@ async function action(value) {
         case 'connections':openModal('Connections',connections());break;
         case 'upload':if(!$('#file')){view='Import data';render()}$('#file').click();break;
         case 'profile':openModal('Personal space','<p>'+who()+' · Eastern time</p><div class="actions">'+btn('nav|Reports','Reports')+btn('nav|Settings','Settings')+(preview?btn('reset','Reset preview'):btn('logout','Sign out'))+'</div>');break;
-        case 'gap':activity();$('#activity [name=start]').value=stamp(+a);$('#activity [name=end]').value=stamp(+a+Number(id));break;
+        case 'gap':activity(null,'',{start:stamp(+a),end:stamp(+a+Number(id))});break;
+        case 'quickState':activity(day().items.find(r=>r.id===id),a);break;
         case 'taskDetail':{
           const t=tasks().find(x=>x.id===a)
           openModal('Review task','<p>'+esc(t.name)+'</p><div class="actions">'+btn('toggle|'+t.id,t.done?'Reopen':'Complete','main')+btn('removeTask|'+t.id,'Remove','bad')+'</div>');break
@@ -434,8 +487,11 @@ async function action(value) {
             modal.close();
             document.documentElement.scrollTop=0;
             view = a;
-            if (a === 'Today')
-                date = today();
+            if (a === 'Today'){
+                date=today()
+                const prior=records.get(nextDate(date,-1))?.body
+                if (!records.has(date) && prior && isLive(prior,nowMin())) date=prior.date
+            }
             render();
             break;
         case 'cancel':
@@ -449,18 +505,30 @@ async function action(value) {
             bounds();
             break;
         case 'now':
-            modal.querySelector('[name=sleep]').value = local();
+            modal.querySelector('[name=sleep]').value = stamp(nowMin());
             break;
         case 'choose':
             openModal('Open a waking day', '<form id="choose" class="stack">' + field('date', 'Date', date, 'date', 'required') + submit('Open day') + '</form>');
             break;
         case 'edit':
-            date = a;
+            if(date!==a){date=a;render()}
             activity(day().items.find(x => x.id === id));
             break;
         case 'delete':
+            if(day().items.some(r=>r.resumedFrom===a)) throw Error('This activity has a resumed interval. Review that interval before removing the earlier one.')
             review('Confirm deletion', { ...day(), items: day().items.filter(r => r.id !== a) }, 'Remove ' + day().items.find(r => r.id === a).name + ' from ' + date + '? This removes the entry from your timeline.');
             break;
+        case 'revise':{
+            const {draft,original}=pending
+            activity(original)
+            const f=$('#activity').elements
+            for(const [key,v] of Object.entries(draft)){
+                if(!f[key])$('#activity').insertAdjacentHTML('beforeend','<input type="hidden" name="'+esc(key)+'" value="'+esc(v)+'">')
+                else f[key].value=v
+            }
+            f.start.dispatchEvent(new Event('input',{bubbles:true}))
+            break
+        }
         case 'confirm':
             await save(pending.id, pending.body);
             break;
@@ -481,9 +549,9 @@ async function action(value) {
             const article = document.querySelector('main').cloneNode(true);
             for (const x of article.querySelectorAll('button,form,.no-print,.banner'))
                 x.remove();
-            const style = 'body{font:16px/1.5 system-ui;color:#123839;margin:30px auto;padding:0 16px;max-width:800px}h1,h2{color:#086b5c}.flex,.row{display:flex;align-items:center;justify-content:space-between;gap:1em;border-bottom:1px solid #dce6e4;padding:9px 0}.row div{flex:1;overflow-wrap:anywhere}small{display:block;color:#516968}.dot{display:none}';
+            const style = 'body{font:16px/1.5 system-ui;color:#123839;margin:30px auto;padding:0 16px;max-width:800px}h1,h2{color:#086b5c}.flex,.row{display:flex;align-items:center;justify-content:space-between;gap:1em;border-bottom:1px solid #dce6e4;padding:9px 0}.row div{flex:1;overflow-wrap:anywhere}small{display:block;color:#516968}.dot{display:none}.totals,.emailrow{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:12px 0;border-bottom:1px solid #ddd}.emailrow{grid-template-columns:1fr 2fr 1fr 1fr;overflow-wrap:anywhere}.email>small{margin:12px 0}.mobile,.toolbar{display:none}';
             const reportHTML = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Hakeem report</title><style>' + style + '</style><body><b>HAKEEM</b>' + article.outerHTML + '</body></html>';
-            download('Hakeem-' + (view === 'History' ? 'history' : date) + '.html', reportHTML, 'text/html');
+            download('Hakeem-' + (view === 'Search' ? 'history' : date) + '.html', reportHTML, 'text/html');
             break;
         }
         case 'print':
@@ -536,7 +604,9 @@ async function submitForm(form) {
             render();
             break;
         case 'choose':
+            minute(values.date+'T12:00')
             date = values.date;
+            if(!['Today','Timeline','Reports','History'].includes(view))view='Timeline'
             modal.close();
             render();
             break;
@@ -554,13 +624,25 @@ async function submitForm(form) {
             batchReview();break
         }
         case 'activity': {
-            if(!values.end&&values.state==='Completed')throw Error('Choose an end time or mark this activity in progress.')
-            delete values.state
-            const d = day();
-            const changes = validate({ ...d, items: [...d.items.filter(r => r.id !== values.id), values] });
-            const old = d.items.find(x => x.id === values.id);
-            const summary = r => [r.name + ' · ' + r.type, r.start.replace('T', ' ') + ' to ' + (r.end?.replace('T', ' ') || 'open'), r.notes].join('\n');
-            review(old ? 'Review correction' : 'Review activity', changes, (old ? 'Previous\n' + summary(old) + '\nProposed\n' : '') + summary(values));
+            const d=day(), old=d.items.find(x=>x.id===values.id)
+            values.name=values.name.trim()
+            values.category=values.category.trim()
+            if(old && stateOf(old)==='On Hold' && values.state==='In Progress')
+                throw Error('Use Resume in Timeline to keep the pause out of your worked time.')
+            if(values.resumedFrom&&!old){
+                const prior=d.items.find(t=>t.id===values.resumedFrom)
+                if(stateOf(prior)==='On Hold')resumeEntry(prior,values.start,values.id)
+                else if(stateOf(prior)==='Pending' && prior.end && minute(values.start)>=minute(prior.end))values.resumedFrom=prior.id
+                else throw Error('Start at or after the previous end time.')
+            }
+            const changes=validate({...d,items:[...d.items.filter(r=>r.id!==values.id),values]})
+            const summary=r=>[r.name+' · '+r.type+(r.category?' · '+r.category:'')+' · '+stateOf(r),r.start?pretty(r.start.slice(0,10))+' · '+period(r)+' · '+lengthLabel(r,d):'No time logged',r.notes].filter(Boolean).join('\n')
+            const metrics=dayStats(changes).values
+            const info=(old?'Previous\n'+summary(old)+'\n\nProposed\n':'')+summary(values)+'\n\n'+buckets.slice(0,4).map((k,i)=>k+'  '+fmt(metrics[i])).join('   ·   ')
+            review(old?'Review correction':'Review activity',changes,info)
+            modal.querySelector('[data-act="cancel"]').outerHTML=btn('revise','Back to edit')
+            pending.draft=values
+            pending.original=old
             break;
         }
         case 'bounds':
@@ -616,6 +698,12 @@ document.addEventListener('click', e => {
     if (button)
         run(() => action(button.dataset.act));
 });
+// Keep timers current without interrupting a draft or moving keyboard focus.
+if (!preview) setInterval(()=>{
+    if (token && !busy && !modal.open && !document.hidden &&
+        ['Today','Timeline','Reports'].includes(view) && !day().sleep &&
+        document.activeElement===document.body) render()
+}, 30000)
 if (preview) {
     seed();
     render();

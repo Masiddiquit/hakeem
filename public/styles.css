@@ -303,3 +303,57 @@ body:has(.workScreen[open]){overflow:hidden}
 .workGrid .inset{font-size:17px;line-height:1.45;margin:24px 0}
 .draft+.draft:last-of-type{margin-bottom:14px}
 button:disabled{cursor:default;opacity:.6}
+
+/* The same six readings follow the user from timeline to report. */
+.dayTotals,.liveList{margin-bottom:18px}
+.totals{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px;margin:0 0 14px}
+.totals>div{background:var(--weak);border-radius:13px;padding:14px 12px;min-width:0}
+.totals>div:last-child{background:var(--tint);color:var(--accent)}
+.totals small{font-size:13px;min-height:36px}
+.totals b{font:normal clamp(21px,1.8vw,30px) Fraunces,serif;display:block}
+.totals .key{margin-right:6px}
+.timebalance .legend{height:48px;border-bottom:1px solid var(--line);margin:0}
+.timebalance>small,.email>small{display:block;line-height:1.45;margin:16px 0}
+.timebalance,.recent{height:auto}
+.track{min-height:69px}
+.track time small,.track strong small{font-size:12px;margin-top:3px;font-weight:400}
+.liveRow{display:flex;align-items:center;gap:9px;padding:12px 0;border-bottom:1px solid var(--line)}
+.liveRow>div{flex:1;overflow-wrap:anywhere}
+.liveRow:last-child{border:0;padding-bottom:0}
+.liveRow small{margin-top:4px}
+.states{border:0;padding:0;margin:0;min-width:0}
+.states legend{font-size:14px;font-weight:bold;color:var(--soft);margin:0 0 8px}
+.states>div{display:flex;flex-wrap:wrap;gap:6px}
+.states label{position:relative;flex:auto;cursor:pointer}
+.states input[type=radio]{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.states span{display:block;padding:13px 7px;border:1px solid var(--line);border-radius:11px;text-align:center}
+.states input:checked+span{color:var(--accent);background:var(--tint);box-shadow:inset 0 0 0 1px var(--accent)}
+.states input:focus-visible+span{outline:3px solid #c88926}
+.states small{margin-top:10px;line-height:1.45}
+.timeActions{display:flex;gap:8px;margin-top:7px}
+.timeActions button{flex:1;padding:6px;font-size:13px;min-height:36px}
+.timeActions button:disabled{opacity:.45;cursor:default}
+#activity .grid{gap:14px}
+#activity{gap:16px;margin-top:18px}
+#activity .flex{margin-top:0}
+#activity textarea{height:84px}
+#modal>p{white-space:pre-line;overflow-wrap:anywhere}
+.emailrow{min-height:56px;border-bottom:1px solid var(--line)}
+.emailrow small{font-size:12px;font-weight:normal}
+.email .totals{grid-template-columns:repeat(3,1fr);margin-top:16px}
+.email .totals small{min-height:24px}
+@media(max-width:1190px){.totals{grid-template-columns:repeat(3,1fr)}.totals small{min-height:22px}}
+@media(max-width:760px){
+ .timebalance .legend{height:36px}
+ .totals,.email .totals{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+ .totals>div{padding:11px 8px}
+ .totals small,.email .totals small{min-height:auto;font-size:12px}
+ .liveRow{flex-wrap:wrap}.liveRow>div{flex-basis:100%}
+ .liveRow button{flex:1}
+ .track strong{padding-left:68px}.track time{font-size:11px}
+ .track time small{font-size:11px}
+ .track strong small{font-size:11px}
+ .states>div{display:grid;grid-template-columns:1fr 1fr}
+ .states label:last-child{grid-column:span 2}
+ .timeActions button{min-height:44px}
+}

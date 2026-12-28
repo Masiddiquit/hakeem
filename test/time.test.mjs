@@ -21,9 +21,9 @@ test('History uses actual dates and half-open intervals', () => {
     assert.equal(search(days, { ...query, at: '23:00', until: '01:00', q: 'break' }).length, 1);
     assert.equal(search(days, { ...query, from: '2025-12-22', to: '2025-12-22' }).length, 0);
 });
-test('Simultaneous work, travel, personal and delivery balance exactly', () => {
+test('Trips retain their full duration across personal and concurrent work', () => {
     const d = day([item('Travel', start + '09:00', start + '12:00'), item('Work', start + '09:30', start + '11:30'), item('Work', start + '10:30', start + '12:30', 'other'), item('Personal', start + '11:00', start + '11:15'), item('Delivery', start + '12:00', start + '13:00')]);
-    assert.deepEqual(totals(validate(d)).values, [165, 15, 30, 30, 960]);
+    assert.deepEqual(totals(validate(d)).values, [165, 15, 180, 60, 960]);
 });
 test('Days off retain activities, including voluntary work', () => {
     for (const status of ['Day off', 'Vacation'])
@@ -47,4 +47,50 @@ test('New York daylight change uses elapsed minutes, rejects nonexistent times',
 });
 test('CSV quotes fields and escapes spreadsheet formulas', () => {
     assert.equal(csv([[' =1', '"task"']]), '\uFEFF"\' =1","""task"""');
+});
+
+test('One minute of personal time overrides work on a twelve-hour trip', () => {
+    const trip = item('Travel', start+'06:00',start+'18:00');
+    const d = {...day([trip, item('Work',start+'07:03', start+'10:07'),
+        item('Personal',start+'10:06',start+'10:21')]),sleep:start+'18:00'};
+    const t = totals(validate(d));
+    assert.equal(t.awake,720);
+    assert.deepEqual(t.values,[183,15,720,0,0]);
+    assert.equal(t.runs.reduce((acc,r)=>acc+r.b-r.a,0),720);
+});
+test('Travel and delivery remain independent while work and personal overlap', () => {
+    const d = {...day([item('Travel',start+'08:00',start+'16:00'),
+        item('Travel',start+'09:00',start+'12:00','part'),
+        item('Work',start+'09:00',start+'12:00'),
+        item('Delivery',start+'10:00',start+'11:00'),
+        item('Personal',start+'13:00',start+'15:00')]),wake:start+'08:00',sleep:start+'16:00'};
+    assert.deepEqual(totals(validate(d)).values,[180,120,480,60,0]);
+    d.items[4].start=start+'11:00';d.items[4].end=start+'13:00';
+    assert.deepEqual(totals(validate(d)).values,[120,120,480,60,0]);
+});
+test('Untimed pending plans and cancellations stay off the clock', () => {
+    const plan = {...item('Work','',''),state:'Pending'};
+    const cancelled = {...late,state:'Cancelled',id:'past'};
+    const d = validate(day([plan,cancelled]));
+    assert.equal(totals(d).values[0],120);
+    assert.equal(search([d],{state:'Pending'}).length,1);
+    assert.equal(search([d],{at:'15:00'}).length,0);
+    assert.equal(closeDay(d,d.sleep).items[0].state,'Pending');
+    for(const state of ['Unrecognized','Completed','In Progress','On Hold'])
+        assert.throws(()=>validate(day([{...plan,state}])));
+});
+test('Resume keeps hold history and excludes idle minutes, including after midnight',async()=>{
+    const {resumeEntry,stateOf}=await import('../public/time.js');
+    const held={...item('Work',start+'22:00',start+'23:00'),state:'On Hold'};
+    assert.throws(()=>resumeEntry(held,start+'22:50','next'));
+    const second=resumeEntry(held,start+'23:45','next');
+    const d=validate({...day([held,second]),sleep:''});
+    const now=minute(after+'00:30');
+    assert.equal(totals(d,now).values[0],105);
+    assert.equal(search([d],{at:'00:10',from:'2026-12-22'},now).length,1);
+    assert.equal(search([d],{at:'23:30'},now).length,0);
+    const closed=closeDay(d,after+'00:30');
+    assert.deepEqual(closed.items.map(stateOf),['On Hold','Completed']);
+    assert.equal(stateOf(late),'Completed');
+    assert.equal(totals(closed,now).values[0],105);
 });
