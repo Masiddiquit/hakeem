@@ -33,8 +33,8 @@ function say(msg) { clearTimeout(timer); $('#toast').textContent = msg; timer = 
 function openModal(name, s) {
     modal.className=''
     modal.innerHTML = top(name, btn('cancel', 'Close', 'link')) + s + '<p role="alert" class="bad" id="error"></p>';
-    if (!modal.open)
-        modal.showModal();
+    if (!modal.open) modal.showModal();
+    modal.scrollTop=0;
 }
 const problem = e => {
  if(!modal.open)return say(e.message)
@@ -131,7 +131,7 @@ function connections() {
     ].map(([name, info]) => '<div class="row"><div><b>' + name + '</b><p>' + info + '</p></div><small>Not connected</small></div>').join(''));
 }
 // View templates. The preview and owner workspace use the same rendering paths.
-const nav = [['Today','sun'],['Timeline','align-start-vertical'],['History','calendar-days'],['Dashboard','layers'],['Tasks','list-checks'],['Assistant','sparkles'],['Inbox','mail'],['Memory','brain'],['Import data','download'],['Settings','settings-2']]
+const nav = [['Today','sun'],['Timeline','align-start-vertical'],['History','calendar-days'],['Dashboard','layers'],['Tasks','list-checks'],['Reports','files'],['Assistant','sparkles'],['Inbox','mail'],['Memory','brain'],['Import data','download'],['Settings','settings-2']]
 const ic=(name,size=20)=>`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icons[name]||icons.circle}</svg>`
 const icon=k=>ic(({Work:'briefcase-business',Personal:'heart',Travel:'car',Break:'coffee',Delivery:'package'})[k]||k)
 const ib=(a,ico,title)=>`<button class="flat" data-act="${esc(a)}" title="${esc(title)}" aria-label="${esc(title)}">${ic(ico,22)}</button>`
@@ -193,7 +193,7 @@ function dashboard(d){
 }
 const emptyView=(title,msg,act)=>`<div class="empty">${mark('sunrise')}<h3>${esc(title)}</h3><p>${esc(msg)}</p>${act?btn(act,'Get started','link'):''}</div>`
 function activeControls(d){
- const attention=d.items.filter(r=>running(r)||(['Pending','On Hold'].includes(stateOf(r))&&!d.items.some(x=>x.resumedFrom===r.id)))
+ const attention=d.items.filter(r=>!d.sleep&&(running(r)||(['Pending','On Hold'].includes(stateOf(r))&&!d.items.some(x=>x.resumedFrom===r.id))))
  return attention.map(r=>{
    const act=running(r)?'Hold':stateOf(r)==='On Hold'?'Resume':'Start'
    return '<div class="liveRow"><div><strong>'+esc(r.name)+'</strong><small>'+esc(stateName(r))+' · '+period(r)+'</small></div>'+btn('quickState|'+act+'|'+r.id,act)+(running(r)?btn('quickState|Finish|'+r.id,'Finish'):'')+'</div>'
@@ -240,34 +240,34 @@ function report(){
  return `<div class="recap"><div class="no-print"><h1>Your evening<br>recap</h1><p>${preview?'Design sample. No email will be sent.':'Review your waking day and download a copy. Email is not connected.'}</p>${reportButtons(false)}${btn('choose','Change day','link')}</div><section class="card email"><div class="flex">${brand}<small>${dateLabel(date).toUpperCase()}</small></div><div class="emailhero"><h2>Your day in review</h2>${d.wake?clock(d.wake)+' to '+(d.sleep?clock(d.sleep):'open (partial)')+'   •   '+fmt(awake)+' awake':'Awaiting wake time'}</div>${bar}${totalCards(d)}<small>${helper(d)}</small><h2>Your timeline</h2>${lines}<h3>Tomorrow</h3><p>${tomorrow||'No planned tasks'}</p>${btn('nav|Timeline','Open my day in Hakeem','link')}</section></div>`
 }
 function tasksPage(){
- const list=tasks().map(r=>[r.name,r.done?'Completed':r.due?pretty(r.due):'No due date',r.done?'Done':r.due===nextDate(date)?'Tomorrow':'Open',r.done?'circle-check':/call/i.test(r.name)?'phone':/assign/i.test(r.name)?'graduation-cap':'package',r.done?-1:0,'taskDetail|'+r.id])
+ const list=tasks().map(r=>[r.name,r.done?'Completed':r.due?pretty(r.due):'No due date',r.done?'Done':r.due===nextDate(today())?'Tomorrow':'Open',r.done?'circle-check':/call/i.test(r.name)?'phone':/assign/i.test(r.name)?'graduation-cap':'package',r.done?-1:0,'taskDetail|'+r.id])
  const due=tasks().filter(r=>!r.done&&r.due&&r.due<=today()).sort((a,b)=>a.due.localeCompare(b.due))
  const brief=card(top('Today & overdue',btn('newTask','+ Add task','link'))+(due.map(t=>actionRow(t.name,t.due<today()?'Overdue · '+pretty(t.due):'Today',t.notes?'View notes':'Review','calendar',t.due<today()?3:0,'taskDetail|'+t.id)).join('')||'<p>No tasks scheduled today.</p>')+'<small>Saved tasks only · '+pretty(today())+' · Eastern time</small>')
  return brief+divider(list.length?group('All tasks',list):card(emptyView('No tasks yet','Add a task with an optional due date.','newTask')),group('Personal tools',[
- ['Calendar','Meetings and classes','Details','calendar',1,'connections'],['Expenses','Find receipts in your notes','Search','wallet',2,'nav|Search'],['Daily activities','Prayer, health and exercise','Open','heart',3,'nav|Timeline'],['Notes & documents','Study, research and shopping lists','Search','files',0,'nav|Search']]))+note('Adding a due date leaves the activity timeline unchanged. Open a task and select Start timer when you begin. Finish the timer and mark the commitment complete separately.')
+ ['Calendar','Meetings and classes','Details','calendar',1,'connections'],['Expenses','Find receipts in your notes','Search','wallet',2,'findNotes|receipt'],['Daily activities','Prayer, health and exercise','Open','heart',3,'nav|Timeline'],['Search activity notes','Find names and descriptions','Search','files',0,'findNotes|']]))+note('Adding a due date leaves the activity timeline unchanged. Open a task and select Start timer when you begin. Finish the timer and mark the commitment complete separately.')
 }
 function settings(){
  const pictures=['System','Light','Dark'].map(x=>`<button data-act="theme|${x}" class="skin ${theme===x?'chosen':''}"><i class="${x}"></i><span>${x}${ic(theme===x?'circle-check':'circle')}</span></button>`).join('')
  return listPanel()+card('<h2>Appearance</h2><div class="skins">'+pictures+'</div>')+divider(group('Connections',[
- ['Personal Gmail','Daily recap and inbox','Details','mail',0,'connections'],['University email','School authorization required','Details','graduation-cap',1,'connections'],['Hermes','Not linked to this tracker','Details','monitor',2,'connections'],['Email design','Once per approved bedtime','Preview','moon',0,'nav|Reports']]),group('Your data',[
- ['Private profile','Only you can view your timeline','Account','user',0,'profile'],['Memory & history','View personal preferences','Manage','brain',1,'nav|Memory'],['Data portability','Download a personal backup','Export','download',2,'backup'],[preview?'Reset preview':'Sign out',preview?'Clear the temporary workspace':'Close this session',preview?'Reset':'Sign out','log-out',3,preview?'reset':'logout']]))
+ ['Personal Gmail','Daily recap and inbox','Details','mail',0,'connections'],['University email','School authorization required','Details','graduation-cap',1,'connections'],['Hermes','Not linked to this tracker','Details','monitor',2,'connections'],['Daily report','View or download a recap. Email is offline.','Open','moon',0,'nav|Reports']]),group('Your data',[...(preview?[]:[['Refresh records','Check for changes from another device','Refresh','history',0,'reload']]),
+ ['Private profile','Only you can view your timeline','Account','user',0,'profile'],['Memory & history','View tracking rules and history','View','brain',1,'nav|Memory'],['Data portability','Download a personal backup','Export','download',2,'backup'],[preview?'Reset preview':'Sign out',preview?'Clear the temporary workspace':'Close this session',preview?'Reset':'Sign out','log-out',3,preview?'reset':'logout']]))
 }
 function assistant(){
  return divider(group('Recent conversations',preview?[
- ['Record my morning','Telegram   /   3 draft activities','Review','mic',-1,'batch'],['When did I leave the warehouse?','Desktop   /   Matched one activity','4:15 PM','monitor',0,'nav|Timeline'],['Move my study session','WhatsApp   /   Pending review','Review','history',1,'edit|2026-12-21|demo-9'],['Summarize my day','iPhone   /   Review open activities','Open','moon',2,'bounds']]:[['No conversations yet','Hermes is not connected.','Details','mic',-1,'connections']]),group('Ways to connect',[
- ['Hermes Mobile','Private connection to the Dell','Details','smartphone',-1,'connections'],['Desktop & terminal','One local agent','Details','monitor',-1,'connections'],['Telegram','Personal chat only','Details','send',-1,'connections'],['WhatsApp','Dedicated number','Details','message-circle',-1,'connections']]))+note(preview?'Sample conversations show the review process. No messages are sent.':'Hermes integration is planned. Log activities directly in Timeline for now.')
+ ['Record my morning','Telegram   /   3 draft activities','Review','mic',-1,'batch'],['When did I leave the warehouse?','Desktop   /   Matched one activity','4:15 PM','monitor',0,'nav|Timeline'],['Move my study session','WhatsApp   /   Pending review','Review','history',1,'edit|2026-12-21|demo-9'],['Summarize my day','iPhone   /   Review open activities','Open','moon',2,'bounds']]:[['No conversations yet','Hermes is not connected.','Details','mic',-1,'connections']]),group('Planned channels',[
+ ['Hermes Mobile','Not connected','Details','smartphone',-1,'connections'],['Desktop & terminal','One local agent','Details','monitor',-1,'connections'],['Telegram','Personal chat only','Details','send',-1,'connections'],['WhatsApp','Dedicated number','Details','message-circle',-1,'connections']]))+note(preview?'Sample conversations show the review process. No messages are sent.':'Hermes integration is planned. Log activities directly in Timeline for now.')
 }
 function inbox(){
  return divider(group('Recent threads',preview?[
  ['Updated course schedule','University   /   4 messages','Action needed','graduation-cap',1],['Delivery window confirmed','Personal Gmail   /   3 messages','Tomorrow','truck',0],['Gym membership receipt','Personal Gmail   /   1 message','Receipt','receipt',2],['Library hours for winter break','University   /   2 messages','Read later','book-open',1]]:[['No accounts linked','Email sync is not active.','Details','mail',-1,'connections']]),
  group(preview?'Updated course schedule':'Mail accounts',preview?[
- ['What changed','Tuesday’s class moved to 6 PM.','','calendar',1],['Next action','Confirm that you can attend.','','list-checks',0],['Suggested reply','Thank you. I can attend at 6 PM.','','pencil',-1],['Review reply','Check recipient and full message.','Draft','send',-1]]:[['Personal Gmail','No permission granted','','mail',0],['University email','No permission granted','','graduation-cap',1]]))+note('Messages stay in the original mailbox. No email accounts are connected.')
+ ['What changed','Tuesday’s class moved to 6 PM.','','calendar',1],['Next action','Confirm that you can attend.','','list-checks',0],['Suggested reply','Thank you. I can attend at 6 PM.','','pencil',-1],['Review reply','Check recipient and full message.','Draft','send',-1]]:[['Personal Gmail','No permission granted','Details','mail',0,'connections'],['University email','No permission granted','Details','graduation-cap',1,'connections']]))+note('Messages stay in the original mailbox. No email accounts are connected.')
 }
 function memory(){
  return divider(group('Saved preferences',[
  ['English text replies','Preference   /   All channels','','languages',0],['Eastern time','Time zone   /   New York','','clock',2],['Review before saving','Rule   /   All activities','','list-checks',1],['Keep overlapping activities','Rule   /   Time tracking','','layers',-1]]),
- group('Search conversations',[
- ['Activity history','Search saved names and descriptions','Search','search',-1,'nav|Search'],...(preview?[['Supplier call','Dec 21    /    Telegram','Sample','phone',0],['Study session','Dec 20    /    iPhone','Sample','book-open',1]]:[]),['Manage history','Download your tracker data','Export','archive',-1,'backup']]))+note('These tracking rules are separate from Hermes memory. Chat history is not connected.')
+ group('Tracker history',[
+ ['Activity history','Search saved names and descriptions','Search','search',-1,'nav|Search'],...(preview?[['Supplier call','Dec 21    /    Telegram','Sample','phone',0],['Study session','Dec 20    /    iPhone','Sample','book-open',1]]:[]),['Download backup','Save your tracker data as JSON','Export','archive',-1,'backup']]))+note('These tracking rules are separate from Hermes memory. Chat history is not connected.')
 }
 function imports(){
  return divider(group('Check your records',preview?[
@@ -283,28 +283,28 @@ function render(){
  Today:['Good '+greet+', '+who(),dateLabel(date)+'    /    New York'],
  Timeline:['Timeline',dayname+'    /    '+dateStatus(d)+'    /    Eastern time','Log activity'],
  Dashboard:['Dashboard','Explore your hours and activity history.','Open timeline','nav|Timeline','align-start-vertical'],
- History:['History','Browse your waking days, including overnight entries.','Import history','nav|Import data','download'],
+ History:['History','Browse your waking days, including overnight entries.','Import data','nav|Import data','download'],
  Search:['Search history','Find an activity by date, time or description.','View history','nav|History','history'],
  Reports:['Daily report',dateLabel(date),'View timeline','nav|Timeline','align-start-vertical'],
  Tasks:['Tasks & follow-ups','Plans stay separate from time you have already spent.','Add task','newTask'],
- Assistant:['Ask your assistant','One assistant across five channels    /    Replies in English text',preview?'Review drafts':'Connections',preview?'batch':'connections','list-checks'],
+ Assistant:['Assistant','Hermes is not connected to this tracker.',preview?'Review drafts':'Connections',preview?'batch':'connections','list-checks'],
  Inbox:['Inbox','Personal Gmail and university account','Account settings','nav|Settings','settings-2'],
- Memory:['Memory & history','Manage what the assistant remembers and search past conversations.','Privacy settings','nav|Settings','shield-check'],
+ Memory:['Memory & history','Review tracking rules and find saved activities.','Search activities','nav|Search','search'],
  'Import data':['Bring your history','Import your own records    /    Review before saving','Choose file','upload','upload'],
  Settings:['Settings','Appearance, accounts and privacy','See mobile views','mobile','smartphone']
  }
  const [title,subtitle,call='Add activity',target='add',glyph='plus']=titles[view]
  const menu=nav.map(([name,im],i)=>{
-  const label=({0:'MY DAY',5:'PERSONAL',8:'ACCOUNT'})[i]
+  const label=({0:'MY DAY',6:'PERSONAL',9:'ACCOUNT'})[i]
   const counter=name==='Tasks'?'<b>'+tasks().filter(t=>!t.done).length+'</b>':''
   return (label?'<div class="cap">'+label+'</div>':'')+btn('nav|'+name,ic(im,21)+name+counter,(view===name||view==='Search'&&name==='History')?'active':'')
  }).join('')
  const controls=ib('nav|Search','search','Search history')+ib('theme|'+(dark()?'Light':'Dark'),dark()?'sun':'moon','Change appearance')+ib('nav|Tasks','bell','Tasks')+big(target,call,glyph)
  const profile='<button data-act="profile" class="profile"><i>'+esc(initials())+'</i><span>'+who()+'<small>Personal space</small></span></button>'
  const displayDate=view==='Today'?dayname+'<span class="extraDate">, '+date.slice(0,4)+'    /    New York</span>':subtitle
- const dateControl=['Today','Timeline','History','Reports'].includes(view)?btn('choose',displayDate,'subtitle'):'<span class="subtitle">'+subtitle+'</span>'
- const small=btn('menu',brand,'flat')+ib('theme|'+(dark()?'Light':'Dark'),dark()?'sun':'moon','Change theme')+ib('nav|Tasks','bell','Upcoming tasks')
- const mobileNav=[['nav|Today','sun','Today'],['nav|History','calendar','History'],['add','plus','Add activity'],['nav|Assistant','sparkles','Assistant'],['menu','settings-2','All sections']].map(r=>ib(...r)).join('')
+ const dateControl=['Today','Timeline','Reports'].includes(view)?btn('choose',displayDate,'subtitle'):'<span class="subtitle">'+subtitle+'</span>'
+ const small=(document.body.classList.contains('phoneMode')?btn('mobile','← Exit phone preview','link'):'')+btn('menu',brand,'flat')+ib('theme|'+(dark()?'Light':'Dark'),dark()?'sun':'moon','Change theme')+ib('nav|Tasks','bell','Upcoming tasks')
+ const mobileNav=[['nav|Today','sun','Today'],['nav|History','calendar','History'],view==='Tasks'?['newTask','plus','Add task']:['add','plus','Add activity'],['nav|Assistant','sparkles','Assistant'],['menu','settings-2','All sections']].map(r=>ib(...r)).join('')
  app.innerHTML=`<aside>${brand}<nav>${menu}</nav><footer>${btn('mobile',ic('smartphone')+'iPhone views','flat')}${profile}</footer></aside>
  <main class="page-${view.split(' ')[0]}"><div class="mobile mast">${small}</div><header><div><h1>${title}</h1>${dateControl}</div><div class="toolbar">${controls}</div></header>
  ${['Today','Timeline'].includes(view)?dateTools(d):''}${views[view](d)}<div class="mobile bottom">${mobileNav}</div></main>
@@ -330,7 +330,7 @@ function activity(r, mode='', gap=null) {
  const d=day()
 
  const current=stamp(nowMin())
- const inDay=current>=(d.wake||date+'T00:00') && (!d.sleep || current<=d.sleep) && (current.slice(0,10)===date||isLive(d,nowMin())||!!r||!!d.sleep)
+ const inDay=current>=(d.wake||date+'T00:00') && (!d.sleep || current<=d.sleep) && (current.slice(0,10)===date||isLive(d,nowMin()))
  const newStart=inDay && !d.sleep ? current : ''
  const continuing=mode==='Resume'||(mode==='Start'&&r.end)
  const start=gap?.start??(continuing?newStart:mode==='Start'?r.start||newStart:r?.start??newStart)
@@ -409,11 +409,10 @@ function activity(r, mode='', gap=null) {
 }
 function bounds() {
     const d = day();
-    if(isDemoDate()&&!d.sleep&&view==='Today'){reviewDay({...d,sleep:'2026-12-21T22:30'});return}
+    if(isDemoDate()&&d.wake&&!d.sleep&&view==='Today'){reviewDay({...d,sleep:'2026-12-21T22:30'});return}
     editBounds()
 }
-function editBounds(){
-    const d=day();
+function editBounds(d=day()){
     const bound=(k,title)=>'<div>'+field(k,title,d[k],'datetime-local')+'<div class="timeActions">'+btn('boundNow|'+k,'Now')+btn('boundClear|'+k,'Clear')+'</div></div>'
     openModal('Waking day','<form id="bounds" class="stack">'+select('status','Day status',statuses,d.status)+'<small>Day off and Vacation exclude work from productive time. Half day uses actual time.</small>'+bound('wake','Wake-up')+bound('sleep','Bedtime')+'<small>Leave bedtime blank to keep the day open. An earlier bedtime clock means the next morning. Without wake-up, totals stay at zero.</small>'+submit('Review day')+btn('markRange','Set status for multiple dates','link')+'</form>')
 }
@@ -425,11 +424,11 @@ function reviewDay(d) {
     }
     const open = d.items.filter(running);
     const updated = closeDay(d, d.sleep);
-    pending = { id: date, body: updated };
+    pending = { id: date, body: updated, bounds:d };
     const ready=totals(updated)
     const controls='<h2>From wake-up to bedtime</h2><div class="grid"><div><p>Wake · '+pretty(date)+'</p><b>'+(d.wake?clock(d.wake):'Missing · totals stay zero')+'</b></div><div><p>Sleep · '+pretty(d.sleep.slice(0,10))+'</p><b>'+clock(d.sleep)+'</b></div></div>'+
       '<form id="close"><h3>Finish open activities</h3>'+ (open.map(r=>'<div class="endrow">'+mark(catIcon(r),kindIndex(r))+field(r.id,esc(r.name)+' · from '+clock(r.start),d.sleep,'datetime-local','required')+'</div>').join('')||'<p>No timers need closing.</p>')+
-      '<h3>Gaps to review</h3><div id="gaps"></div>'+btn('editBounds','Edit wake-up or bedtime','link')+'</form>'+
+      '<h3>Gaps to review</h3><div id="gaps"></div>'+btn('reviseBounds','Edit wake-up or bedtime','link')+'</form>'+
       '<div class="inset"><b>'+ic('mail')+'　Daily recap</b><p>Open your report after saving to download it. Email delivery is not connected.</p></div>'
     const side='<h2>Ready to close?</h2><b>'+d.status+'</b><p>Approval will finish the open activities at the times you choose and save bedtime. Remaining gaps count as buffer.</p><div id="metrics"></div><button class="main" form="close">'+ic('check',18)+'　 Approve & close day</button>'
     workScreen('Close your day',dateLabel(date,false)+'    /    Review before saving',controls,side,'Going to bed past midnight?','The report belongs to the day you woke up. Choose tomorrow’s date for a bedtime after midnight.')
@@ -449,7 +448,7 @@ function reviewDay(d) {
 let voiceDrafts=[]
 function batchReview(){
  if(!preview)return
- date=today()
+ date=today();render()
  if(!voiceDrafts.length)voiceDrafts=day().items.filter(r=>['demo-1','demo-2','demo-3'].includes(r.id)).map((r,i)=>({...r,selected:true,notes:r.notes||['Arrived in Philadelphia at 9:30 AM.','Spoke with the supplier during the trip.','Packed rice orders after arriving in Philadelphia.'][i]}))
  const entries=voiceDrafts.map((r,i)=>`<div class="draft"><input type="checkbox" aria-label="Select ${esc(r.name)}" data-index="${i}" ${r.selected?'checked':''}><div><h3>${esc(r.name)}</h3><b>${period(r)}　 /　 ${r.type}</b><p>${esc(r.notes)}</p></div>${btn('editDraft|'+i,'Edit','link')}</div>`).join('')
  const content='<div class="flex voice">'+mark('mic')+'<div><h3>Your voice note</h3><small>English transcript　 ·　 18 seconds</small></div></div><div class="inset">“I left for Philadelphia at 7:30, got there at 9:30, spoke with the supplier from 8:30 to 9, then packed the rice orders until 12:30.”</div>'+top(voiceDrafts.length+' proposed activities',btn('selectDrafts','Select all','link'))+entries+btn('add','Type instead','')
@@ -470,12 +469,13 @@ function draftStats(){
 async function action(value) {
     const [k, a, id] = value.split('|');
     switch (k) {
-        case 'menu':if(document.body.classList.contains('phoneMode')){document.body.classList.remove('phoneMode');render();break}openModal('Hakeem','<nav>'+nav.map(([s,im])=>btn('nav|'+s,ic(im)+s)).join('')+btn('nav|Reports','Reports')+btn('nav|Search','Search')+btn('profile','Profile')+'</nav>');break;
-        case 'mobile':document.body.classList.toggle('phoneMode');modal.close();render();break;
+        case 'menu':openModal('Hakeem','<nav>'+nav.map(([s,im])=>btn('nav|'+s,ic(im)+s)).join('')+btn('nav|Search','Search')+btn('profile','Profile')+'</nav>');break;
+        case 'mobile':document.body.classList.toggle('phoneMode');modal.close();render();document.documentElement.scrollTop=0;break;
         case 'day':date=a;view='Timeline';modal.close();render();break;
         case 'reset':location.reload();break;
         case 'connections':openModal('Connections',connections());break;
         case 'upload':if(!$('#file')){view='Import data';render()}$('#file').click();break;
+        case 'findNotes':filter={q:a};view='Search';render();$('#find [name=q]').focus();break
         case 'profile':profilePanel();break
         case 'fromEditor':savedEditor={...$('#activity').source,draft:val($('#activity'))};editList(a);break
         case 'addLabel':savedEditor=null;editList(a,id);break
@@ -488,13 +488,20 @@ async function action(value) {
         }
         case 'startTask':{
             const t=tasks().find(x=>x.id===a)
+            if(getDay(currentDay()).sleep)throw Error('This day is closed. Clear bedtime before starting another timer.')
             date=currentDay();view='Timeline';render();activity()
             const f=$('#activity').elements
-            f.name.value=t.name.slice(0,160); f.notes.value=t.notes||''
+            f.name.value=t.name.slice(0,160); f.notes.value=t.notes||'';if(t.name.length>160)say('Shorten the activity title to 160 characters. The full task stays saved.')
             $('#activity').insertAdjacentHTML('beforeend',field('taskId','',t.id,'hidden'))
             break
         }
-        case 'boundNow':case 'boundClear':$('#bounds').elements[a].value=k==='boundNow'?stamp(nowMin()):'';break
+        case 'boundNow':case 'boundClear':{
+            const f=$('#bounds').elements
+            if(k==='boundClear')f[a].value=''
+            else if(a==='wake')f[a].value=date+'T'+stamp(nowMin()).slice(11)
+            else f.sleep.value=isLive(day(),nowMin())?stamp(nowMin()):overnight(f.wake.value,date+'T'+stamp(nowMin()).slice(11))
+            break
+        }
         case 'cal':pickCalendar(a);break
         case 'step':case 'pick':date=k==='step'?nextDate(date,Number(a)):a;modal.close();render();break
         case 'markRange':setRange();break
@@ -547,36 +554,28 @@ async function action(value) {
             activity();
             break;
         case 'editBounds':editBounds();break;
+        case 'reviseBounds':editBounds(pending.bounds);break;
         case 'bounds':
             bounds();
             break;
-        case 'now':
-            modal.querySelector('[name=sleep]').value = stamp(nowMin());
-            break;
+
         case 'choose':
             pickCalendar(date);
             break;
         case 'edit':
             if(date!==a){date=a;render()}
+            if(!day().items.some(x=>x.id===id))throw Error('This activity is no longer on this day.')
             activity(day().items.find(x => x.id === id));
             break;
         case 'delete':
 
             review('Confirm deletion', { ...day(), items: day().items.filter(r => r.id !== a).map(r=>r.resumedFrom===a?{...r,resumedFrom:undefined}:r) }, 'Remove ' + day().items.find(r => r.id === a).name + ' from ' + date + '? Other intervals will stay on the timeline.');
             break;
-        case 'revise':{
-            const {draft,original}=pending
-            activity(original)
-            const f=$('#activity').elements
-            for(const [key,v] of Object.entries(draft)){
-                if(!f[key])$('#activity').insertAdjacentHTML('beforeend','<input type="hidden" name="'+esc(key)+'" value="'+esc(v)+'">')
-                else f[key].value=v
-            }
-            f.start.dispatchEvent(new Event('input',{bubbles:true}))
-            break
-        }
+        case 'revise':savedEditor=pending.editor;returnEditor();break
         case 'confirm':
-            await save(pending.id, pending.body);if(pending.back)returnEditor(pending.label);
+            await save(pending.id,pending.body)
+            if(pending.back)returnEditor(pending.label)
+            else if(pending.restore){date=pending.id;view='Timeline';render()}
             break;
         case 'range':
             filter = +a ? { from: nextDate(today(), 1 - Number(a)), to: today() } : {};
@@ -619,7 +618,7 @@ async function action(value) {
             break;
         }
         case 'reload':
-            await load();modal.close();
+            await load();modal.close();say('Latest records loaded.');
             render();
             break;
         case 'logout': {modal.close();rangeDraft=[];savedEditor=null;date=today();view='Today';
@@ -637,7 +636,8 @@ async function action(value) {
 }
 async function submitForm(form) {
     const values = val(form);
-    switch (form.id) {
+    // Chrome exposes input[name=id] as form.id. Read the attribute directly.
+    switch (form.getAttribute('id')) {
         case 'profileForm':
             if(!values.profile.trim())throw Error('Enter a name.')
             review('Review profile',{...settingsBody(),profile:values.profile.trim()},'Show your name as '+values.profile+'?','tasks');break
@@ -707,9 +707,8 @@ async function submitForm(form) {
             const metrics=dayStats(changes).values
             const info=(!d.wake?'Wake time missing. Totals stay at zero until you add it.\n':away(d)?'Work is excluded on this day.\n':'')+(old?'Previous\n'+summary(old)+'\n\nProposed\n':'')+summary(values)+'\n\n'+buckets.slice(0,4).map((k,i)=>k+'  '+fmt(metrics[i])).join('   ·   ')
             review(old?'Review correction':'Review activity',changes,info)
-            modal.querySelector('[data-act="cancel"]').outerHTML=btn('revise','Back to edit')
-            pending.draft=formDraft
-            pending.original=old
+            modal.querySelector('.actions [data-act="cancel"]').outerHTML=btn('revise','Back to edit')+btn('cancel','Cancel')
+            pending.editor={...form.source,draft:formDraft}
             break;
         }
         case 'bounds':
@@ -725,6 +724,7 @@ async function submitForm(form) {
                 throw Error('Enter a task name.');
             review('Review task', [...tasks(), { ...values, done: false, id: newId() }], values.name + ' · ' + (values.due || 'No deadline')+' · '+values.notes, 'tasks');
             break;
+        default:throw Error('Could not identify this form. Your changes have not been saved.')
     }
 }
 async function run(fn) {
@@ -754,10 +754,14 @@ document.addEventListener('change',async e=>{
    modal.querySelectorAll('[data-act^="restore"]').forEach((el,i)=>{el.onclick=ev=>{
      ev.stopPropagation()
      const d=available[i]
-     review('Restore '+d.date+'?',d,d.items.map(r=>r.name+' · '+period(r)).join('\n'),d.date)
+     review('Restore '+d.date+'?',d,d.items.map(r=>r.name+' · '+period(r)).join('\n'),d.date);pending.restore=true
    }})
  }catch(error){problem(error)}
  e.target.value=''
+})
+modal.addEventListener('cancel',e=>{
+ if(busy){e.preventDefault();return}
+ if(savedEditor&&modal.querySelector('[data-act="returnEditor"]')){e.preventDefault();returnEditor()}
 })
 document.addEventListener('submit', e => { e.preventDefault(); run(() => submitForm(e.target)); });
 document.addEventListener('click', e => {
@@ -790,7 +794,7 @@ function editList(kind,id=''){
  '<input type="hidden" name="kind" value="'+kind+'"><input type="hidden" name="id" value="'+id+'">'+
  (kind==='category'?'<small>Changing the default affects new choices. Existing activities keep their type.</small>':'<small>Use the built-in In Progress and On Hold controls for timers.</small>')+
  submit('Review')+(existing?btn('removeLabel|'+kind+'|'+id,'Remove '+kind,'link bad'):'')+'</form>')
- if(savedEditor)modal.querySelector('[data-act="cancel"]').dataset.act='returnEditor'
+ if(savedEditor)modal.querySelectorAll('[data-act="cancel"]').forEach(b=>{b.dataset.act='returnEditor';b.textContent='Back to activity'})
 }
 function listPanel(){
  return card('<h2>Activity lists</h2><p>Built-in choices stay available. Set defaults here or change the type on just one activity.</p>'+
@@ -820,7 +824,7 @@ function listReview(next,msg,selected){
  review('Review list change',{...settingsBody(),lists:next},msg,'tasks')
  if(savedEditor){
    pending.back=true;pending.label=selected
-   modal.querySelector('[data-act="cancel"]').dataset.act='returnEditor'
+   modal.querySelectorAll('[data-act="cancel"]').forEach(b=>{b.dataset.act='returnEditor';b.textContent='Back to activity'})
  }
 }
 function toEntry(values){
@@ -850,7 +854,7 @@ function currentDay(){
 }
 function dateTools(d){
  const live=days().filter(y=>y.date!==date&&y.items.some(running))
- return '<div class="dateTools no-print"><div>'+btn('step|-1','‹','step')+btn('choose',ic('calendar',17)+' '+pretty(date),'pick')+btn('step|1','›','step')+'</div><div>'+btn('bounds',dateStatus(d)+' · Wake & sleep','link')+btn('markRange','Set date range','link')+'</div></div>'+
+ return '<div class="dateTools no-print"><div>'+btn('step|-1','‹','step')+btn('choose',ic('calendar',17)+' '+pretty(date),'pick')+btn('step|1','›','step')+'</div><div>'+btn('editBounds',dateStatus(d)+' · Wake & sleep','link')+btn('markRange','Set date range','link')+'</div></div>'+
  live.map(y=>'<div class="carry">'+btn('day|'+y.date,'Running on '+pretty(y.date)+' · '+esc(y.items.filter(running).map(r=>r.name).join(', '))+' →','link')+'</div>').join('')
 }
 function monthSelectors(selected,yearView=false){
