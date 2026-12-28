@@ -10,10 +10,11 @@ A private timeline for one person's waking day. Keep concurrent activities, look
 | --- | --- |
 | Today | Set wake-up, work status and bedtime. See full journey times and recent activities. |
 | Timeline | Review concurrent work, personal time, breaks, travel and deliveries. Hold or resume a timer, review all five statuses, preview changes and confirm deletions. |
+| Dashboard | Inspect a month or year, drill into a week or day, and export the selected period as CSV, HTML or a print-ready report. |
 | History | Filter activity titles and notes by words, dates, time of day and type. Find the activity occupying a minute even if it started the night before. |
 | Reports | Download a daily CSV with totals, a standalone HTML report, or use the print dialog to save a PDF. History exports just the matching rows. |
-| Tasks | Keep a separate list of plans with due dates. Completing a task does not create a time entry. |
-| Settings | Follow the system appearance or switch themes. Export all saved records as private JSON. |
+| Tasks | Review due and overdue tasks. Add notes and start a linked timer when ready. Completing a task does not create a time entry. |
+| Settings | Manage your name, categories, custom types and statuses. Follow the system appearance or switch themes. Export all saved records as private JSON. |
 
 This release uses New York time. It has no public registration, analytics, third-party scripts or built-in AI credentials. No one else's installation is required.
 

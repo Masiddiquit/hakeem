@@ -25,9 +25,9 @@ test('Trips retain their full duration across personal and concurrent work', () 
     const d = day([item('Travel', start + '09:00', start + '12:00'), item('Work', start + '09:30', start + '11:30'), item('Work', start + '10:30', start + '12:30', 'other'), item('Personal', start + '11:00', start + '11:15'), item('Delivery', start + '12:00', start + '13:00')]);
     assert.deepEqual(totals(validate(d)).values, [165, 15, 180, 60, 960]);
 });
-test('Days off retain activities, including voluntary work', () => {
+test('Days off preserve personal time and keep logged work out of productive and buffer', () => {
     for (const status of ['Day off', 'Vacation'])
-        assert.deepEqual(totals({ ...day([late, tea]), status }).values, [105, 15, 0, 0, 1080]);
+        assert.deepEqual(totals({ ...day([late, tea]), status }).values, [0, 15, 0, 0, 1080]);
 });
 test('Invalid intervals, duplicate IDs and time outside wake window are blocked', () => {
     for (const rows of [[late, late], [item('Work', start + '05:00', start + '10:00')], [item('Work', start + '09:00', start + '08:30')], [item('Work', start + '09:00', after + '03:00')]])

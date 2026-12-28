@@ -1,9 +1,15 @@
+import {checkLists} from '../public/ledger.js';
 import { validate, usableId } from '../public/time.js';
 export function checkRecord({ id, body, revision }) {
     if (!Number.isSafeInteger(revision) || revision < 0 || JSON.stringify(body).length > 300000)
         throw Error();
     if (id === 'tasks') {
-        if (!Array.isArray(body) || body.some(r => !usableId(r.id) || typeof r.name !== 'string' || !r.name.trim() || r.name.length > 200 || typeof r.done !== 'boolean' || typeof r.due !== 'string' || !/^([0-9]{4}-[0-9]{2}-[0-9]{2})?$/.test(r.due)))
+        if (!Array.isArray(body)) {
+            checkLists(body.lists);
+            if (typeof body.profile!=='string' || body.profile.length>60) throw Error();
+            body=body.tasks;
+        }
+        if (!Array.isArray(body) || body.some(r => !usableId(r.id) || (r.notes!==undefined && (typeof r.notes!=='string'||r.notes.length>3000)) || typeof r.name !== 'string' || !r.name.trim() || r.name.length > 200 || typeof r.done !== 'boolean' || typeof r.due !== 'string' || !/^([0-9]{4}-[0-9]{2}-[0-9]{2})?$/.test(r.due)))
             throw Error();
     }
     else if (!id || validate(body).date !== id)

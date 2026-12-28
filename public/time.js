@@ -45,29 +45,32 @@ export function validate(day) {
     if (!/^\d{4}-\d\d-\d\d$/.test(date) || !statuses.includes(status) || !Array.isArray(items))
         throw Error('Invalid day.');
     minute(date + 'T12:00');
-    if (!wake || wake.slice(0, 10) !== date)
-        throw Error('Set wake-up time on the selected day first.');
-    const start = minute(wake), limit = minute(nextDate(date, 2) + 'T00:00');
+    if (typeof wake !== 'string' || typeof sleep !== 'string' || (wake && wake.slice(0, 10) !== date))
+        throw Error('Wake-up must be on the selected date.');
+    const start = minute(wake || date+'T00:00'), limit = Math.max(minute(nextDate(date, 2) + 'T00:00'), Math.floor(Date.now()/60000)+1);
     const stop = sleep ? minute(sleep) : limit;
     if (stop <= start || stop > limit)
-        throw Error('Bedtime must follow wake-up on this date or the next.');
+        throw Error('Check the wake date and bedtime.');
     const seen = new Set();
     for (const r of items) {
         if ((r.category!==undefined&&(typeof r.category!=='string'||r.category.length>80))||typeof r.name !== 'string' || !r.name.trim() || r.name.length > 160 || typeof r.notes !== 'string' || r.notes.length > 3000 || !types.includes(r.type) || !usableId(r.id) || seen.has(r.id))
             throw Error('Check activity details.');
         seen.add(r.id);
+        for (const key of ['categoryId','typeId','statusId','taskId']) {
+            if (r[key] !== undefined && !usableId(r[key])) throw Error('Invalid reference.');
+        }
         if (!activityStates.includes(stateOf(r)) || (r.resumedFrom !== undefined && !usableId(r.resumedFrom)))
             throw Error('Choose a valid activity status.');
         if (!r.start && !r.end && ['Pending', 'Cancelled'].includes(stateOf(r))) continue;
         if (!r.start) throw Error('Enter the start time.');
         if (r.end && stateOf(r) === 'In Progress') throw Error('Clear the end time for an activity in progress.');
-        if (!r.end && !running(r)) throw Error('Enter when this activity stopped.');
+        if (!r.end && !running(r) && stateOf(r)!=='Pending') throw Error('Enter when this activity stopped.');
         const a = minute(r.start), z = r.end ? minute(r.end) : null;
         if (a < start || a >= stop || z > stop)
             throw Error('Activity outside your waking day. Check dates, wake time and bedtime.');
         if (z !== null && z <= a)
             throw Error('End must follow start. For an overnight activity choose the next date.');
-        if (!z && sleep)
+        if (!z && sleep && running(r))
             throw Error('Finish all open activities before saving bedtime.');
     }
     const resumed = new Set();
@@ -83,18 +86,23 @@ export const usableId = s => typeof s === 'string' && /^[a-zA-Z0-9-]{1,60}$/.tes
 export function closeDay(day, sleep) {
     if (!sleep)
         throw Error('Enter a bedtime.');
-    return validate({ ...day, sleep, items: day.items.map(r => running(r) ? { ...r, end: sleep, state: 'Completed' } : r) });
+    return validate({ ...day, sleep, items: day.items.map(r => running(r) ? { ...r, statusId:undefined, end: sleep, state: 'Completed' } : r) });
 }
-// A live day can run past midnight. Never extend an old, forgotten timer indefinitely.
+// Only an explicit running timer keeps a waking day live across midnight.
+export const away = d => ['Day off','Vacation'].includes(d.status);
 export function isLive(day, now) {
-    const date = stamp(now).slice(0,10);
-    return !day.sleep && (date === day.date || (date === nextDate(day.date) &&
-        day.items.some(r => running(r) && minute(r.start) <= now)));
+    return !day.sleep && (stamp(now).slice(0,10) === day.date ||
+        day.items.some(r => running(r) && minute(r.start) <= now));
+}
+export function overnight(start,end){
+    if (start && end && start.slice(0,10)===end.slice(0,10) && end<start)
+        return nextDate(start.slice(0,10))+end.slice(10);
+    return end;
 }
 export function elapsed(r, day, now) {
     if (!r.start) return 0;
     if (r.end) return minute(r.end) - minute(r.start);
-    return isLive(day, now) ? Math.max(0, now - minute(r.start)) : 0;
+    return (running(r) && isLive(day, now) || stateOf(r)==='Pending' && !day.sleep && day.date===stamp(now).slice(0,10)) ? Math.max(0, now - minute(r.start)) : 0;
 }
 export function totals(day, now = Math.floor(Date.now() / 60000)) {
     const values = [0, 0, 0, 0, 0], runs = [];
@@ -103,10 +111,10 @@ export function totals(day, now = Math.floor(Date.now() / 60000)) {
     const live = isLive(day, now);
     const rows = day.items.filter(r => r.start).map(r => ({
         a: minute(r.start),
-        b: r.end ? minute(r.end) : live ? now : minute(r.start),
+        b: minute(r.start) + elapsed(r,day,now),
         k: [0, 1, 1, 2, 3][types.indexOf(r.type)]
     }));
-    const end = day.sleep ? minute(day.sleep) : Math.max(start, live ? now : start, ...rows.map(r => r.b));
+    const end = day.sleep ? minute(day.sleep) : Math.max(start, live ? now : start, ...rows.filter(r=>r.b>r.a).map(r => r.b));
     // Changes at each boundary let simultaneous entries of the same type count once.
     const events = new Map([[start, []], [end, []]]);
     for (const {a,b,k} of rows) {
@@ -122,11 +130,13 @@ export function totals(day, now = Math.floor(Date.now() / 60000)) {
         if (b > a) {
             const minutes = b - a;
             if (active[1]) values[1] += minutes;
-            else if (active[0]) values[0] += minutes;
+            else if (active[0] && !away(day)) values[0] += minutes;
             if (active[2]) values[2] += minutes;
             if (active[3]) values[3] += minutes;
             // Only the single-colour overview strip needs a paint order.
-            const k = [1,0,2,3].find(index => active[index]) ?? 4;
+            // Away work remains logged. It cannot turn into unlogged buffer.
+            const k = away(day) ? ([1,2,3].find(i=>active[i]) ?? (active[0]?5:4))
+                                : ([1,0,2,3].find(i=>active[i]) ?? 4);
             if (k === 4) values[4] += minutes;
             if (runs.at(-1)?.k === k) runs.at(-1).b = b;
             else runs.push({a,b,k});
@@ -147,7 +157,7 @@ export function search(days, { from = '', to = '', at = '', until = '', type = '
             if (state && stateOf(r) !== state) continue;
             if (type && type !== r.type)
                 continue;
-            if (![r.name, r.notes, r.category, r.type, day.status, stateOf(r)].join(' ').toLowerCase().includes(q.trim().toLowerCase()))
+            if (![r.name, r.notes, r.category, r.type, r.typeLabel, r.statusLabel, day.status, stateOf(r)].join(' ').toLowerCase().includes(q.trim().toLowerCase()))
                 continue;
             if (!r.start) {
                 if (!at && !until && (!from || day.date >= from) && (!to || day.date <= to))
@@ -155,7 +165,7 @@ export function search(days, { from = '', to = '', at = '', until = '', type = '
                 continue;
             }
             const a = minute(r.start);
-            const b = r.end ? minute(r.end) : isLive(day, now) ? Math.max(a + 1, now) : a + 1;
+            const b = a + Math.max(1,elapsed(r,day,now));
             const first = r.start.slice(0, 10), last = stamp(b - 1).slice(0, 10);
             for (let d = first; d <= last; d = nextDate(d)) {
                 if ((from && d < from) || (to && d > to))

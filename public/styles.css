@@ -357,3 +357,76 @@ button:disabled{cursor:default;opacity:.6}
  .states label:last-child{grid-column:span 2}
  .timeActions button{min-height:44px}
 }
+
+/* Waking-day navigation and calendar */
+.dateTools,.dateTools>div,.monthPick,.labelLinks,.countLine,.calKey,.weekPick{display:flex;align-items:center;gap:8px}
+.dateTools,.countLine,.calKey,.labelLinks{flex-wrap:wrap}
+.dateTools{justify-content:space-between;margin:0 0 17px}
+.dateTools button,.monthPick button,.labelLinks button{font-size:14px;min-height:38px;padding:7px 12px}
+.dateTools button.pick,.dateTools button.step,.monthPick button{background:var(--paper)}
+.dateTools .step,.monthPick button:not(.main,.link){font-size:21px;line-height:1}
+.pick svg{vertical-align:-3px;margin-right:7px}
+.monthPick select{margin:0;width:auto;flex:auto;padding:7px 9px;height:40px}
+.monthPick{align-items:center}
+.monthPick label{flex:1}
+#choose{align-items:end;flex-wrap:wrap;margin-top:15px}
+#choose input{height:40px}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:22px 0}
+.cal b{text-align:center;font-size:12px;color:var(--soft);padding-bottom:7px}
+.cal button{display:grid;place-items:center;border:none;justify-self:center;border-radius:50%;padding:5px 0;width:min(44px,100%);min-height:36px;aspect-ratio:1}
+.cal button[aria-pressed=true]{background:#dcf2e9;color:#112f29;box-shadow:0 0 0 2px var(--accent)}
+.cal i,.calKey i{display:inline-block;width:8px;height:8px;border-radius:50%}
+.calKey i{margin-right:6px}
+.carry{padding:6px 12px;background:var(--tint);margin-bottom:14px;border-radius:10px;overflow-wrap:anywhere}
+.tag{font-style:normal;display:inline-block;background:color-mix(in srgb,var(--chip) 17%,var(--paper));border-left:3px solid var(--chip);border-radius:6px;color:var(--ink);padding:2px 5px;margin:2px 3px 2px 0}
+.trackNotes{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.track strong{padding-block:7px}
+.mapScroll .dayMap{min-height:32px;height:36px}
+.strip{overflow:hidden;border-radius:6px}
+.strip span{border:0;border-radius:0;min-width:0}
+.dayMap .strip{margin:0;height:14px}
+.listTools{border-top:1px solid var(--line);padding:13px 0}
+.listTools h2{font-size:17px}
+.listTools button:not(.link){margin:9px 5px 0 0;font-size:14px;padding:7px;min-height:36px;overflow-wrap:anywhere}
+.labelLinks{gap:0;margin-top:-14px}
+.page-Dashboard .card>.flex{flex-wrap:wrap;gap:10px;margin-bottom:20px}
+.countLine{gap:10px 25px;margin:18px 0;font-size:15px;color:var(--soft)}
+.countLine b{color:var(--ink);margin-left:4px}
+.chartScroll,.gridScroll,.weekPick,.schedule{overflow-x:auto;overscroll-behavior-x:contain}
+.splitChart{display:flex;position:relative;gap:3px;padding:5px 0}
+.splitChart button{flex:1;background:none;padding:4px 2px;font-size:12px;border-color:transparent;color:var(--soft);border-radius:7px}
+.splitChart button:is(:hover,[aria-pressed=true]),.weekPick .chosen,.ledgerGrid .chosen>*{background:var(--tint);color:var(--accent)}
+.splitChart button span{height:142px;display:flex;flex-direction:column-reverse;background:var(--weak);border-radius:5px;overflow:hidden;margin-bottom:9px}
+#detailLine{line-height:1.7;font-size:14px;padding-top:13px;border-top:1px solid var(--line);margin-bottom:0}
+#detailLine b{font-size:16px;color:var(--ink)}
+.ledgerGrid{border-spacing:0;width:100%;font-size:14px;white-space:nowrap;text-align:right;margin:10px 0}
+.ledgerGrid tr>*{border-bottom:1px solid var(--line);padding:10px 12px}
+.ledgerGrid tr>*:first-child{position:sticky;left:0;background:var(--paper);text-align:left;border-right:1px solid var(--line)}
+.ledgerGrid tbody tr{cursor:pointer}
+.ledgerGrid tbody tr:hover>*{background:var(--weak)}
+.ledgerGrid th{color:var(--soft);font-size:13px}
+.weekPick{padding:11px 1px;align-items:stretch}
+.weekPick button{white-space:nowrap;flex:1;padding:10px 7px;min-width:max-content;font-size:14px}
+.weekPick small{font-size:12px;margin-top:5px}
+@media(max-width:900px){
+ .mapScroll{min-width:810px}
+ .mapScroll .track{display:grid;grid-template-columns:90px 213px 1fr 88px;grid-template-rows:auto;gap:0;padding:4px 0}
+ .mapScroll .track>*{grid-area:auto!important;padding-left:0!important}
+ .mapScroll .track .rail{height:100%;background:none}
+ .mapScroll .track .axis span{transform:translateX(-50%);display:block}
+ .mapScroll .track.dayMap{height:36px}
+ .mapScroll .track strong{padding-right:30px}
+ .mapScroll .track time{align-self:center}
+ .monthPick{gap:5px;max-width:100%}
+ .monthPick select{font-size:14px;padding:7px 5px;min-width:0}
+ .monthPick button{padding:7px 10px}
+ .dateTools{gap:5px}
+ .dateTools>div{justify-content:space-between;width:100%}
+ .dateTools .link{font-size:13px;padding:4px 0}
+ .dateTools .pick{flex:1}
+ .labelLinks button{padding:4px;font-size:13px}
+}
+.weekPick{position:relative}
+.profile span,.listrow .grow,.states span{overflow-wrap:anywhere}
+.page-Dashboard .card>h2{margin-bottom:14px}
+@media(max-width:650px){.page-Dashboard .card>.flex{flex-direction:column;align-items:flex-start}.page-Dashboard .monthPick{width:100%}.listTools .flex{flex-wrap:wrap}}
