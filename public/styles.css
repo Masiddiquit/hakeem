@@ -430,3 +430,45 @@ button:disabled{cursor:default;opacity:.6}
 .profile span,.listrow .grow,.states span{overflow-wrap:anywhere}
 .page-Dashboard .card>h2{margin-bottom:14px}
 @media(max-width:650px){.page-Dashboard .card>.flex{flex-direction:column;align-items:flex-start}.page-Dashboard .monthPick{width:100%}.listTools .flex{flex-wrap:wrap}}
+
+/* Use the phone layout inside the desktop preview too. */
+body.phoneMode{max-width:410px}
+body.phoneMode .dateTools>div{width:100%;justify-content:space-between}
+body.phoneMode .dateTools .link{padding-inline:0;font-size:13px}
+body.phoneMode .totals,body.phoneMode .email .totals{grid-template-columns:repeat(2,minmax(0,1fr))}
+body.phoneMode .monthPick{width:100%;gap:4px}
+body.phoneMode .monthPick select{min-width:0;padding-inline:5px}
+body.phoneMode .liveRow{flex-wrap:wrap}
+body.phoneMode .liveRow>div{flex-basis:100%}
+#toast{pointer-events:none}
+.liveRow,.carry,.emailhero,dialog,.profile{overflow-wrap:anywhere}
+#activity .grid>div,#bounds>div,.monthPick label,.endrow label,.grid>*{min-width:0}
+input[type=datetime-local],input[type=date],input[type=time]{min-width:0;max-width:100%}
+@media(max-width:760px){
+ .page-Today .subtitle{white-space:normal}
+ .page-Dashboard .card>.flex{flex-wrap:wrap}
+ .actions button,.actions .main{white-space:normal}
+ .monthPick{flex-wrap:wrap}
+ #calMonth,.page-Dashboard .monthPick{flex-wrap:nowrap}
+ #choose label{flex-basis:100%}
+ .cal{column-gap:0}
+ .week .columns{overflow-x:auto}
+}
+/* Keep both clocks, duration and the entire bar visible together on phones. */
+@media(max-width:760px){
+ .mapScroll{min-width:0}
+ .mapScroll .track{grid-template-columns:60px minmax(0,1fr) 48px;grid-template-rows:auto 16px;gap:5px;padding:12px 0}
+ .mapScroll .track .rail{grid-area:2 / 1 / 3 / 4!important;height:16px;background:var(--weak);border-radius:5px}
+ .mapScroll .titles .rail{background:none}
+ .mapScroll .track.titles>span:nth-child(2){grid-area:1 / 2!important}
+ .mapScroll .track.titles>span:last-child{font-size:10px}
+ .mapScroll .track strong{padding:0}
+ .mapScroll .track .axis span{font-size:10px;top:0}
+ .mapScroll .track .axis span:first-child{transform:none}
+ .mapScroll .track .axis span:last-child{transform:translateX(-100%)}
+ .mapScroll .track.dayMap,.mapScroll .track.titles{height:auto;min-height:0}
+}
+@media print{
+ .emailrow{grid-template-columns:90px 1fr 95px 65px}
+ .emailrow span:nth-child(3){display:block}
+}

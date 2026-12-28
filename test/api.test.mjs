@@ -21,3 +21,11 @@ test('Owner can load, invalid writes fail, stale versions return a conflict', as
     assert.equal((await call('POST', { id: 'tasks', revision: 1, body: [{}] }))[0], 400);
     assert.equal((await call('POST', { id: 'tasks', revision: 1, body: [] }))[0], 409);
 });
+test('Duplicate task keys and impossible deadlines are rejected',async()=>{
+    const {checkRecord}=await import('../api/records.js')
+    const task={id:'one',name:'Call',done:false,due:'2027-02-28'}
+    const save=body=>checkRecord({id:'tasks',body,revision:0})
+    save([task])
+    assert.throws(()=>save([task,task]))
+    assert.throws(()=>save([{...task,due:'2027-02-29'}]))
+})

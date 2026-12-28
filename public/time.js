@@ -20,6 +20,7 @@ export function resumeEntry(row, start, id) {
 }
 const cache = new Map();
 export function minute(s) {
+    if (typeof s!=='string')throw Error('Enter the full date and time.');
     if (cache.has(s))
         return cache.get(s);
     if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(s))
@@ -42,7 +43,7 @@ export const stamp = m => local(m * 60000);
 export const empty = date => ({ date, wake: '', sleep: '', status: 'Working', items: [] });
 export function validate(day) {
     const { date, wake, sleep, status, items } = day;
-    if (!/^\d{4}-\d\d-\d\d$/.test(date) || !statuses.includes(status) || !Array.isArray(items))
+    if (typeof date!=='string' || !/^\d{4}-\d\d-\d\d$/.test(date) || !statuses.includes(status) || !Array.isArray(items))
         throw Error('Invalid day.');
     minute(date + 'T12:00');
     if (typeof wake !== 'string' || typeof sleep !== 'string' || (wake && wake.slice(0, 10) !== date))
@@ -55,6 +56,8 @@ export function validate(day) {
     for (const r of items) {
         if ((r.category!==undefined&&(typeof r.category!=='string'||r.category.length>80))||typeof r.name !== 'string' || !r.name.trim() || r.name.length > 160 || typeof r.notes !== 'string' || r.notes.length > 3000 || !types.includes(r.type) || !usableId(r.id) || seen.has(r.id))
             throw Error('Check activity details.');
+        if ((r.start!=null && typeof r.start!=='string') || (r.end!=null && typeof r.end!=='string'))
+            throw Error('Invalid activity times.');
         seen.add(r.id);
         for (const key of ['categoryId','typeId','statusId','taskId']) {
             if (r[key] !== undefined && !usableId(r[key])) throw Error('Invalid reference.');
@@ -165,13 +168,26 @@ export function search(days, { from = '', to = '', at = '', until = '', type = '
                 continue;
             }
             const a = minute(r.start);
-            const b = a + Math.max(1,elapsed(r,day,now));
+            const length=elapsed(r,day,now);
+            if(!length && (at||until) && !(running(r)&&a===now))continue;
+            const b = a + Math.max(1,length);
             const first = r.start.slice(0, 10), last = stamp(b - 1).slice(0, 10);
             for (let d = first; d <= last; d = nextDate(d)) {
                 if ((from && d < from) || (to && d > to))
                     continue;
                 const lo = d === first ? r.start.slice(11) : '00:00', hi = d === last ? stamp(b - 1).slice(11) : '23:59';
                 const top = until || at || '23:59', bottom = at || '00:00';
+                // Wall clocks can jump or repeat on a DST change. Only inspect
+                // individual instants on those two short/long calendar days.
+                if((at||until) && minute(nextDate(d)+'T00:00')-minute(d+'T00:00')!==1440){
+                    let matched=false;
+                    for(let t=Math.max(a,minute(d+'T00:00'));t<Math.min(b,minute(nextDate(d)+'T00:00'));t++){
+                        const clock=stamp(t).slice(11);
+                        if(bottom<=top ? bottom<=clock && clock<=top : clock>=bottom || clock<=top){matched=true;break;}
+                    }
+                    if(matched){found.push({...r,date:day.date,status:day.status});break;}
+                    continue;
+                }
                 if (bottom <= top ? lo <= top && hi >= bottom : lo <= top || hi >= bottom) {
                     found.push({ ...r, date: day.date, status: day.status });
                     break;

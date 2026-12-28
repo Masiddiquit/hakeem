@@ -36,7 +36,18 @@ function openModal(name, s) {
     if (!modal.open) modal.showModal();
     modal.scrollTop=0;
 }
+// Keep the underlying editor or review open. Signing in never replays a write.
+const reauth=document.createElement('dialog')
+reauth.id='reauth'
+document.body.append(reauth)
+function signInAgain(){
+ reauth.innerHTML='<h2>Session expired</h2><p>Sign in again, then retry. Your open draft stays here.</p><form id="renew" class="stack">'+field('email','Email','','email','autocomplete="username" required')+field('password','Password','','password','autocomplete="current-password" required')+submit('Sign in again')+btn('dismissRenew','Back','link')+'</form><p role="alert" class="bad"></p>'
+ reauth.showModal()
+}
+reauth.addEventListener('close',()=>{reauth.innerHTML=''})
 const problem = e => {
+ if(reauth.open){reauth.querySelector('[role=alert]').textContent=e.message;return}
+ if(e.expired){signInAgain();return}
  if(!modal.open)return say(e.message)
  $('#error').textContent=e.message
  $('#error').scrollIntoView?.({block:'nearest'})
@@ -44,8 +55,11 @@ const problem = e => {
 async function api(method, body, suffix = '') {
     const r = await fetch('/api/records' + suffix, { method, cache: 'no-store', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: body && JSON.stringify(body) });
     const data = await r.json();
-    if (!r.ok)
-        throw Error(data.error || 'Unable to verify records.');
+    if (!r.ok){
+        const error=Error(data.error || 'Unable to verify records.')
+        error.expired=r.status===401 && token && !body?.login && !body?.activate && !body?.logout
+        throw error
+    }
     return data;
 }
 async function load() {
@@ -83,7 +97,7 @@ async function save(id, body, quiet=false) {
     say(preview ? 'Preview updated for this session.' : 'Saved.');
 }
 function row(r, withDay = false) {
-    const dur = r.end ? fmt(minute(r.end) - minute(r.start)) : stateOf(r);
+    const dur = lengthLabel(r,getDay(r.date||date));
     const co = colors[[0, 1, 1, 2, 3][types.indexOf(r.type)]];
     return '<div class="row"><span class="dot" style="--co:' + co + '">' + icon(r.type) + '</span><div><strong>' + esc(r.name) + '</strong><small>' + (withDay ? pretty(r.start?.slice(0, 10) || r.date) + ' · ' : '') + period(r) + ' · ' + esc(typeName(r)) + ' · ' + esc(stateName(r)) + '</small>' + (r.notes ? '<p class="notes">' + esc(r.notes) + '</p>' : '') + '</div><b>' + dur + '</b>' + btn('edit|' + (r.date || date) + '|' + r.id, 'Edit', 'link') + '</div>';
 }
@@ -169,7 +183,7 @@ const overlapHelp='Travel and delivery keep their full time. Personal time and b
 function overview(d){
  const {runs,values,awake}=dayStats(d)
  const legend=buckets.map((k,i)=>'<div class="legend"><span>'+dot(i)+k+'</span><b>'+fmt(values[i])+'</b></div>').join('')
- const bar='<div class="strip">'+runs.map(({a,b,k})=>`<span title="${buckets[k]} · ${clock(stamp(a))} – ${clock(stamp(b))}" style="flex:${b-a};background:${colors[k]}"></span>`).join('')+'</div>'
+ const bar='<div class="strip">'+runs.map(({a,b,k})=>`<span title="${buckets[k]||'Work excluded'} · ${clock(stamp(a))} – ${clock(stamp(b))}" style="flex:${b-a};background:${colors[k]}"></span>`).join('')+'</div>'
  return {awake,bar,legend,values}
 }
 function totalCards(d){
@@ -216,7 +230,7 @@ function timeline(d){
  return `<section class="card dayTotals">${totalCards(d)}<small>${helper(d)}</small></section>
  ${quick?'<section class="card liveList"><h2>Open & pending</h2>'+quick+'</section>':''}
  <section class="card schedule"><div class="mapScroll"><div class="track titles"><span>TIME</span><span>ACTIVITY</span><div class="rail">${axes(d,awake)}</div><span>DURATION</span></div><div class="track titles dayMap"><span></span><span>AWAKE</span><div class="rail">${overview(d).bar}</div><span>${fmt(awake)}</span></div>${table||emptyView('No intervals yet','Log an activity to see its duration.','add')}</div></section>
- <div class="tools no-print">${btn('bounds','Wake, sleep & work status','link')}${btn('nav|Reports','Download report','link')}</div>`
+ <div class="tools no-print">${btn('bounds','Wake, sleep & work status','link')}${btn('nav|Reports','View daily report','link')}</div>`
 }
 function week(){
  const dates=Array.from({length:7},(_,i)=>nextDate(date,i-6))
@@ -235,9 +249,10 @@ function historyView(){
 }
 function report(){
  const d=day(),{bar,awake}=overview(d)
- const lines=sorted(d).map(r=>`<div class="emailrow"><span>${r.start?clock(r.start):"—"}<small>${r.end?clock(r.end):""}</small></span><strong>${dot(kindIndex(r))}${esc(r.name)}<small>${esc(stateName(r))} · ${esc(r.category||r.type)}${r.notes?'<br>'+esc(r.notes):''}</small></strong><span>${esc(typeName(r))}</span><b>${lengthLabel(r,d)}</b></div>`).join('')
+ const timed=s=>s?clock(s)+(s.slice(0,10)===date?'':' · '+s.slice(0,10)):'—'
+ const lines=sorted(d).map(r=>`<div class="emailrow"><span>${timed(r.start)}<small>${r.end?timed(r.end):""}</small></span><strong>${dot(kindIndex(r))}${esc(r.name)}<small>${esc(stateName(r))} · ${esc(r.category||r.type)}${r.notes?'<br>'+esc(r.notes):''}</small></strong><span>${esc(typeName(r))}</span><b>${lengthLabel(r,d)}</b></div>`).join('')
  const tomorrow=tasks().filter(t=>!t.done&&t.due===nextDate(date)).map(t=>esc(t.name)).join(' · ')
- return `<div class="recap"><div class="no-print"><h1>Your evening<br>recap</h1><p>${preview?'Design sample. No email will be sent.':'Review your waking day and download a copy. Email is not connected.'}</p>${reportButtons(false)}${btn('choose','Change day','link')}</div><section class="card email"><div class="flex">${brand}<small>${dateLabel(date).toUpperCase()}</small></div><div class="emailhero"><h2>Your day in review</h2>${d.wake?clock(d.wake)+' to '+(d.sleep?clock(d.sleep):'open (partial)')+'   •   '+fmt(awake)+' awake':'Awaiting wake time'}</div>${bar}${totalCards(d)}<small>${helper(d)}</small><h2>Your timeline</h2>${lines}<h3>Tomorrow</h3><p>${tomorrow||'No planned tasks'}</p>${btn('nav|Timeline','Open my day in Hakeem','link')}</section></div>`
+ return `<div class="recap"><div class="no-print"><h1>Your evening<br>recap</h1><p>${preview?'Design sample. No email will be sent.':'Review your waking day and download a copy. Email is not connected.'}</p>${reportButtons(false)}${btn('choose','Change day','link')}</div><section class="card email"><div class="flex">${brand}<small>${dateLabel(date).toUpperCase()}</small></div><div class="emailhero"><h2>Your day in review</h2>${d.status} · ${d.wake?clock(d.wake)+' to '+(d.sleep?timed(d.sleep):'open (partial)')+'   •   '+fmt(awake)+' awake':'Awaiting wake time'}</div>${bar}${totalCards(d)}<small>${helper(d)}</small><h2>Your timeline</h2>${lines}<h3>Tomorrow</h3><p>${tomorrow||'No planned tasks'}</p>${btn('nav|Timeline','Open my day in Hakeem','link')}</section></div>`
 }
 function tasksPage(){
  const list=tasks().map(r=>[r.name,r.done?'Completed':r.due?pretty(r.due):'No due date',r.done?'Done':r.due===nextDate(today())?'Tomorrow':'Open',r.done?'circle-check':/call/i.test(r.name)?'phone':/assign/i.test(r.name)?'graduation-cap':'package',r.done?-1:0,'taskDetail|'+r.id])
@@ -303,10 +318,11 @@ function render(){
  const profile='<button data-act="profile" class="profile"><i>'+esc(initials())+'</i><span>'+who()+'<small>Personal space</small></span></button>'
  const displayDate=view==='Today'?dayname+'<span class="extraDate">, '+date.slice(0,4)+'    /    New York</span>':subtitle
  const dateControl=['Today','Timeline','Reports'].includes(view)?btn('choose',displayDate,'subtitle'):'<span class="subtitle">'+subtitle+'</span>'
- const small=(document.body.classList.contains('phoneMode')?btn('mobile','← Exit phone preview','link'):'')+btn('menu',brand,'flat')+ib('theme|'+(dark()?'Light':'Dark'),dark()?'sun':'moon','Change theme')+ib('nav|Tasks','bell','Upcoming tasks')
+ const small=(document.body.classList.contains('phoneMode')?btn('mobile','← Exit phone preview','link'):btn('menu',brand,'flat'))+ib('theme|'+(dark()?'Light':'Dark'),dark()?'sun':'moon','Change theme')+ib('nav|Tasks','bell','Upcoming tasks')
+ const mobileAction=['Dashboard','History','Search','Reports','Inbox','Memory','Assistant'].includes(view)?'<div class="mobile no-print">'+btn(target,call,'link')+'</div>':''
  const mobileNav=[['nav|Today','sun','Today'],['nav|History','calendar','History'],view==='Tasks'?['newTask','plus','Add task']:['add','plus','Add activity'],['nav|Assistant','sparkles','Assistant'],['menu','settings-2','All sections']].map(r=>ib(...r)).join('')
  app.innerHTML=`<aside>${brand}<nav>${menu}</nav><footer>${btn('mobile',ic('smartphone')+'iPhone views','flat')}${profile}</footer></aside>
- <main class="page-${view.split(' ')[0]}"><div class="mobile mast">${small}</div><header><div><h1>${title}</h1>${dateControl}</div><div class="toolbar">${controls}</div></header>
+ <main class="page-${view.split(' ')[0]}"><div class="mobile mast">${small}</div><header><div><h1>${title}</h1>${dateControl}</div><div class="toolbar">${controls}</div>${mobileAction}</header>
  ${['Today','Timeline'].includes(view)?dateTools(d):''}${views[view](d)}<div class="mobile bottom">${mobileNav}</div></main>
  ${preview?'<div class="proof"><b>HAKEEM　 /　 DESIGN REVIEW　 •　 SAMPLE DATA</b><span>Changes last until reload</span>'+btn('nav|Timeline','Timeline','link')+btn('nav|Reports','Reports','link')+'</div>':''}`
  if(view==='Dashboard')bindLedger()
@@ -381,7 +397,7 @@ function activity(r, mode='', gap=null) {
  let suggestedStart=!r&&!gap
  form.oninput=e=>{
    if(e.target===f.start)suggestedStart=false
-   if(e.target===f.category){
+   if(e.target===f.category && f.category.value.trim()){
      const category=f.category.value.trim().toLowerCase()
      const prior=days().flatMap(d=>d.items).find(item=>item.category?.toLowerCase()===category)
      const matched=lookupCategory(category)?.base||Object.entries(defaults).find(([k])=>k.toLowerCase()===category)?.[1]||prior?.type
@@ -400,7 +416,7 @@ function activity(r, mode='', gap=null) {
  }
  form.querySelectorAll('[data-now],[data-clear]').forEach(button=>button.onclick=()=>{
     const input=f[button.dataset.now||button.dataset.clear]
-    if(button.dataset.now==='end')f.state.value='Completed'
+    // Input handling finishes a running timer and preserves Hold, Cancelled and custom states.
     input.value=button.dataset.now?stamp(nowMin()):''
     input.dispatchEvent(new Event('input',{bubbles:true}))
  })
@@ -427,7 +443,7 @@ function reviewDay(d) {
     pending = { id: date, body: updated, bounds:d };
     const ready=totals(updated)
     const controls='<h2>From wake-up to bedtime</h2><div class="grid"><div><p>Wake · '+pretty(date)+'</p><b>'+(d.wake?clock(d.wake):'Missing · totals stay zero')+'</b></div><div><p>Sleep · '+pretty(d.sleep.slice(0,10))+'</p><b>'+clock(d.sleep)+'</b></div></div>'+
-      '<form id="close"><h3>Finish open activities</h3>'+ (open.map(r=>'<div class="endrow">'+mark(catIcon(r),kindIndex(r))+field(r.id,esc(r.name)+' · from '+clock(r.start),d.sleep,'datetime-local','required')+'</div>').join('')||'<p>No timers need closing.</p>')+
+      '<form id="close"><h3>Finish open activities</h3>'+ (open.map(r=>'<div class="endrow">'+mark(catIcon(r),kindIndex(r))+field('finish-'+r.id,esc(r.name)+' · from '+clock(r.start),d.sleep,'datetime-local','required')+'</div>').join('')||'<p>No timers need closing.</p>')+
       '<h3>Gaps to review</h3><div id="gaps"></div>'+btn('reviseBounds','Edit wake-up or bedtime','link')+'</form>'+
       '<div class="inset"><b>'+ic('mail')+'　Daily recap</b><p>Open your report after saving to download it. Email delivery is not connected.</p></div>'
     const side='<h2>Ready to close?</h2><b>'+d.status+'</b><p>Approval will finish the open activities at the times you choose and save bedtime. Remaining gaps count as buffer.</p><div id="metrics"></div><button class="main" form="close">'+ic('check',18)+'　 Approve & close day</button>'
@@ -435,7 +451,7 @@ function reviewDay(d) {
     const sync=()=>{
       const edits=val($('#close'))
       try{
-       const current=validate({...updated,items:updated.items.map(r=>Object.hasOwn(edits,r.id)?{...r,end:edits[r.id]}:r)})
+       const current=validate({...updated,items:updated.items.map(r=>Object.hasOwn(edits,'finish-'+r.id)?{...r,end:edits['finish-'+r.id]}:r)})
        const {values,runs}=totals(current)
        $('#metrics').innerHTML=metric('Time awake',fmt(ready.awake))+metric('Productive',fmt(values[0]))+metric('Personal & breaks',fmt(values[1]))+metric('Time travelled',fmt(values[2]))+metric('Delivery',fmt(values[3]))+metric('Open activities',open.length)+metric('Unlogged time',fmt(values[4]))+metric('Report date',pretty(date))
        $('#gaps').innerHTML=runs.filter(g=>g.k===4).map(g=>metric(clock(stamp(g.a))+' – '+clock(stamp(g.b)),fmt(g.b-g.a))).join('')||'<p>No gaps in this day.</p>'
@@ -469,6 +485,7 @@ function draftStats(){
 async function action(value) {
     const [k, a, id] = value.split('|');
     switch (k) {
+        case 'dismissRenew':reauth.close();break
         case 'menu':openModal('Hakeem','<nav>'+nav.map(([s,im])=>btn('nav|'+s,ic(im)+s)).join('')+btn('nav|Search','Search')+btn('profile','Profile')+'</nav>');break;
         case 'mobile':document.body.classList.toggle('phoneMode');modal.close();render();document.documentElement.scrollTop=0;break;
         case 'day':date=a;view='Timeline';modal.close();render();break;
@@ -522,7 +539,7 @@ async function action(value) {
           const t=tasks().find(x=>x.id===a)
           const active=days().flatMap(y=>y.items.filter(r=>running(r)&&r.taskId===t.id).map(r=>({r,y})))
           const start=active.length?btn('day|'+active[0].y.date,'View running timer'):t.done?'':btn('startTask|'+t.id,'Start timer')
-          openModal('Review task','<p>'+esc(t.name)+'</p><small>'+esc(t.due||'No due date')+'</small><p>'+esc(t.notes)+'</p><div class="actions">'+start+btn('toggle|'+t.id,t.done?'Reopen':'Complete','main')+btn('removeTask|'+t.id,'Remove','bad')+'</div>');break
+          openModal('Review task','<p>'+esc(t.name)+'</p><small>'+esc(t.due||'No due date')+'</small><p>'+esc(t.notes)+'</p>'+(active.length?'<p>This task has a running timer. Completing or removing the task leaves the timer running.</p>':'')+'<div class="actions">'+start+btn('editTask|'+t.id,'Edit task')+btn('toggle|'+t.id,t.done?'Reopen':'Complete','main')+btn('removeTask|'+t.id,'Remove','bad')+'</div>');break
         }
         case 'batch':batchReview();break
         case 'selectDrafts':voiceDrafts.forEach(r=>r.selected=true);batchReview();break
@@ -608,9 +625,13 @@ async function action(value) {
             appearance();
             render();
             break;
-        case 'newTask':
-            openModal('Personal task', '<form id="task" class="stack">' + field('name', 'Name', '', 'text', 'required maxlength="200"') + field('due', 'Due date', '', 'date')+field('notes','Notes','','text','maxlength="3000"') + submit('Review') + '</form>');
-            break;
+        case 'newTask':case 'editTask':{
+            const t=k==='editTask'?tasks().find(t=>t.id===a):null
+            openModal(t?'Edit task':'Personal task','<form id="task" class="stack">'+
+              (t?field('taskId','',t.id,'hidden'):'')+field('name','Name',t?.name,'text','required maxlength="200"')+
+              field('due','Due date',t?.due,'date')+'<label>Notes<textarea name="notes" maxlength="3000">'+esc(t?.notes)+'</textarea></label>'+submit('Review')+'</form>')
+            break
+        }
         case 'toggle':
         case 'removeTask': {
             const row = tasks().find(r => r.id === a);
@@ -624,12 +645,13 @@ async function action(value) {
         case 'logout': {modal.close();rangeDraft=[];savedEditor=null;date=today();view='Today';
             const done = api('POST', { logout: true });
             token = '';
+            displayName='Owner';annual=false;document.body.classList.remove('phoneMode');
             records.clear();
             pending = null;
             filter = {};
             modal.innerHTML = '';
             login();
-            await done;
+            await done.catch(()=>say('Signed out here. Server sign-out could not be confirmed.'));
             break;
         }
     }
@@ -642,7 +664,7 @@ async function submitForm(form) {
             if(!values.profile.trim())throw Error('Enter a name.')
             review('Review profile',{...settingsBody(),profile:values.profile.trim()},'Show your name as '+values.profile+'?','tasks');break
         case 'dayRange':{
-            rangeDraft=statusRange(values.from,values.to,values.status,getDay)
+            rangeDraft=statusRange(values.from,values.to,values.status,s=>records.get(s)?.body||empty(s))
             rangeDraft.forEach(validate)
             openModal('Review '+rangeDraft.length+' dates','<p>Set '+values.status+' from '+pretty(rangeDraft[0].date)+' through '+pretty(rangeDraft.at(-1).date)+'? Wake, sleep and activities stay unchanged.</p><div id="rangeProgress"></div>'+btn('writeRange','Approve & save','main'))
             break
@@ -658,6 +680,15 @@ async function submitForm(form) {
             if(values.password!==values.confirm)throw Error('The passwords must match.')
             await api('POST',{activate:true,password:values.password})
             token='';login();say('Password saved. Sign in with your email.');break
+        }
+        case 'renew':{
+            const account=await api('POST',{login:true,...values})
+            token=account.token
+            reauth.close()
+            const msg='Signed in. Retry your last action.'
+            if(modal.open)$('#error').textContent=msg
+            else say(msg)
+            break
         }
         case 'login':
             const account=await api('POST', { login: true, ...values })
@@ -716,14 +747,19 @@ async function submitForm(form) {
             break;
         case 'close': {
             const d = pending.body;
-            await save(date, validate({ ...d, items: d.items.map(r => Object.hasOwn(values, r.id) ? { ...r, end: values[r.id] } : r) }));
+            await save(date, validate({ ...d, items: d.items.map(r => Object.hasOwn(values,'finish-'+r.id) ? { ...r, end: values['finish-'+r.id] } : r) }));
             break;
         }
-        case 'task':
-            if (!values.name.trim())
+        case 'task':{
+            const {taskId,...fields}=values
+            fields.name=fields.name.trim()
+            if(fields.due)minute(fields.due+'T12:00')
+            if (!fields.name)
                 throw Error('Enter a task name.');
-            review('Review task', [...tasks(), { ...values, done: false, id: newId() }], values.name + ' · ' + (values.due || 'No deadline')+' · '+values.notes, 'tasks');
-            break;
+            const updated=taskId?tasks().map(t=>t.id===taskId?{...t,...fields}:t):[...tasks(),{...fields,done:false,id:newId()}]
+            review('Review task',updated,fields.name+' · '+(fields.due||'No deadline')+' · '+fields.notes,'tasks')
+            break
+        }
         default:throw Error('Could not identify this form. Your changes have not been saved.')
     }
 }
@@ -746,15 +782,29 @@ document.addEventListener('change',async e=>{
  try{
    const file=e.target.files[0]
    if(file.size>15000000)throw Error('Choose a file under 15 MB.')
-   const backup=JSON.parse(await file.text())
+   const raw=await file.text()
+   if(!e.target.isConnected||!preview&&!token)return
+   const backup=JSON.parse(raw)
    if(!Array.isArray(backup))throw Error('Choose a Hakeem JSON backup.')
-   const available=backup.filter(r=>r.id!=='tasks'&&!records.has(r.id)&&r.body?.date===r.id).map(r=>validate(r.body))
+   // A missing custom list must not silently change a completed activity into a pending plan.
+   const sourceLists=backup.find(r=>r?.id==='tasks')?.body?.lists||[]
+   checkLists(sourceLists)
+   const available=backup.filter(r=>r?.id&&r.id!=='tasks'&&!records.has(r.id)&&r.body?.date===r.id).map(r=>{
+     const d=resolveDay(validate(r.body),sourceLists)
+     for(const row of d.items){
+       for(const kind of ['category','status','type']){
+         const key=kind+'Id'
+         if(row[key]&&!custom(kind,row[key]))delete row[key]
+       }
+     }
+     return validate(resolveDay(d,lists()))
+   })
    if(!available.length)throw Error('No missing days found. Existing records are unchanged.')
    openModal('Choose a missing day',available.map((d,i)=>btn('restore|'+i,esc(d.date)+' · '+d.items.length+' entries')).join(' '))
    modal.querySelectorAll('[data-act^="restore"]').forEach((el,i)=>{el.onclick=ev=>{
      ev.stopPropagation()
      const d=available[i]
-     review('Restore '+d.date+'?',d,d.items.map(r=>r.name+' · '+period(r)).join('\n'),d.date);pending.restore=true
+     review('Restore '+d.date+'?',d,d.status+' · '+(d.wake||'No wake')+' – '+(d.sleep||'Open')+'\nOnly this day will be added. Tasks and settings stay unchanged. Unavailable custom types and statuses use their base values.\n'+d.items.map(r=>r.name+' · '+period(r)+' · '+typeName(r)+' · '+stateName(r)).join('\n'),d.date);pending.restore=true
    }})
  }catch(error){problem(error)}
  e.target.value=''
@@ -771,7 +821,7 @@ document.addEventListener('click', e => {
 });
 // Keep timers current without interrupting a draft or moving keyboard focus.
 if (!preview) setInterval(()=>{
-    if (token && !busy && !modal.open && !document.hidden &&
+    if (token && !busy && !modal.open && !document.hidden && !$('#login, #activate, #reauth[open]') &&
         (['Today','Timeline','Reports','Dashboard'].includes(view) && (view==='Dashboard'||!day().sleep)) &&
         document.activeElement===document.body) render()
 }, 30000)
@@ -890,6 +940,7 @@ async function writeRange(){
     catch(err){
         render()
         openModal('Range interrupted','<p>'+i+' dates confirmed saved. Check '+pretty(d.date)+' before retrying. Later dates were skipped.</p><p>'+esc(err.message)+'</p>'+btn('reload','Refresh data'))
+        if(err.expired)signInAgain()
         return
     }
  }
@@ -965,7 +1016,7 @@ function exportPeriod(mode){
  const rollup=[['Period',...headings.slice(1)],[key,...values(total)],...parts.map(ss=>[ss[0]+' – '+ss.at(-1),...values(sum(ss))])]
  const sections=[rollup,[[...headings,'Day status','Wake ET','Sleep ET'],...daily],entries]
  if(mode==='csv')return download('Hakeem-'+key+'.csv',csv(sections.flatMap(t=>[...t,[]])),'text/csv;charset=utf-8')
- const readable=sections.slice(0,2).map((table,j)=>table.map((line,i)=>[line[0],...(i?line.slice(1,7).map(fmt):hourTitles),...line.slice(7,12),...(j?line.slice(-3):[])]))
+ const readable=sections.slice(0,2).map(table=>table.map((line,i)=>[line[0],...(i?line.slice(1,7).map(fmt):hourTitles),...line.slice(7)]))
  const body='<h1>Hakeem · '+key+'</h1><p>Eastern time · Travel and delivery include simultaneous activities. Never add the columns to get awake time. Days off and vacation exclude productive work.</p>'+
  [...readable,entries].map((t,j)=>'<h2>'+['Overview','Logged days','Activities'][j]+'</h2><div style="overflow:auto"><table>'+t.map((r,i)=>'<tr>'+r.map(v=>i?'<td>'+esc(v)+'</td>':'<th>'+esc(v)+'</th>').join('')+'</tr>').join('')+'</table></div>').join('')
  const style='@page{size:landscape;margin:9mm}body{font:14px system-ui;color:#173935}h2{color:#176b5c}table{border-collapse:collapse;width:100%;font-size:12px}tr{break-inside:avoid}td,th{padding:6px;border-bottom:1px solid #ccd9d7;text-align:left;overflow-wrap:anywhere}th{background:#e2f1ed}@media print{table{font-size:9px}td,th{padding:3px}div{overflow:visible!important}}'

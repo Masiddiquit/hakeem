@@ -1,0 +1,337 @@
+// Run from repository root. No remote calls, real credentials or owner records.
+import {createRequire} from 'node:module'
+import {readFileSync} from 'node:fs'
+import assert from 'node:assert/strict'
+import handler from '../api/records.js'
+import {minute, empty, nextDate} from '../public/time.js'
+const require=createRequire(import.meta.url)
+const {JSDOM}=require('jsdom'), {PGlite}=require('@electric-sql/pglite')
+const read=f=>readFileSync(f,'utf8')
+const db=new PGlite()
+const uid='11111111-1111-4111-8111-111111111111'
+const other='22222222-2222-4222-8222-222222222222'
+await db.exec(`create role anon;create role authenticated;create schema auth;
+ create table auth.users(id uuid primary key);
+ insert into auth.users values ('${uid}'),('${other}');
+ create function auth.uid() returns uuid language sql stable as $$select current_setting('app.test')::uuid$$;
+ grant usage on schema auth to authenticated;`)
+await db.exec(read('supabase/migrations/001_private.sql'))
+await db.exec(`insert into hakeem_owner values(true,'${uid}');
+ set role authenticated; set app.test='${uid}';`)
+const origin='https://example.invalid'
+Object.assign(process.env,{SUPABASE_URL:origin,SUPABASE_PUBLISHABLE_KEY:'fixture',OWNER_UID:uid})
+let password='initial-password',session='invite',failId='',pages=[],pending=0
+const reply=(body,status=200)=>Response.json(body,{status})
+const body=async id=>(await db.query('SELECT body FROM hakeem_records WHERE id=$1',[id])).rows[0]?.body
+// Replace only the external auth and REST boundary. Execute writes under RLS.
+globalThis.fetch=async(url,opts)=>{
+ const {origin:host,pathname:path,searchParams:q}=new URL(url)
+ assert.equal(host,origin)
+ const x=opts.body&&JSON.parse(opts.body)
+ if(path==='/auth/v1/token') {
+   if(x.password!==password||x.email!=='owner@example.invalid')return reply({},400)
+   session=crypto.randomUUID()
+   return reply({user:{id:uid},access_token:session})
+ }
+ if(!session||opts.headers.Authorization!=='Bearer '+session)return reply({},401)
+ if(path==='/auth/v1/user'){
+    if(opts.method==='PUT')password=x.password
+    return reply({id:uid})
+ }
+ if(path==='/auth/v1/logout'){session='';return reply({})}
+ assert.equal(path,'/rest/v1/hakeem_records')
+ if(!x){
+   pages.push(+q.get('offset'))
+   return reply((await db.query('SELECT id,body,revision FROM hakeem_records ORDER BY id LIMIT $1 OFFSET $2',[q.get('limit'),q.get('offset')])).rows)
+ }
+ if(x.id===failId)return reply({},502)
+ try{
+   const {rows}=opts.method==='PATCH'?
+    await db.query('UPDATE hakeem_records SET body=$1,revision=$2 WHERE id=$3 AND revision=$4 RETURNING *',[x.body,x.revision,q.get('id').slice(3),q.get('revision').slice(3)]):
+    await db.query('INSERT INTO hakeem_records(id,body,revision) VALUES ($1,$2,$3) RETURNING *',[x.id,x.body,x.revision])
+   return reply(rows)
+ }catch(e){if(e.code==='23505')return reply({},409);throw e}
+}
+const script=['time','ledger','icons','app'].map(n=>read('public/'+n+'.js').replaceAll('export ','').replace(/^import .+$/gm,'')).join('\n')
+const date='2026-12-28', at=h=>date+'T'+h
+let now=minute(at('18:00')), w,doc,blob,download,printed=0,popup='',dialogs=0
+const routes=new Set(),forms=new Set(),faults=[]
+function boot(hash=''){
+ w?.close()
+ w=new JSDOM(read('public/index.html'),{url:origin+'/'+hash,runScripts:'outside-only'}).window
+ doc=w.document
+ w.addEventListener('error',e=>faults.push(e.message))
+ w.matchMedia=()=>({matches:false})
+ w.Date.now=()=>now*60000
+ w.HTMLDialogElement.prototype.showModal=function(){this.open=true}
+ w.HTMLDialogElement.prototype.close=function(){this.open=false}
+ w.print=()=>printed++
+ w.open=()=>({document:{write:v=>popup=v,close(){}},focus(){},print:w.print})
+ w.Blob=Blob
+ w.URL.createObjectURL=b=>{blob=b;return 'blob:qa'}
+ w.URL.revokeObjectURL=()=>{}
+ w.HTMLAnchorElement.prototype.click=function(){download=this.download}
+ doc.addEventListener('submit',e=>forms.add(e.target.getAttribute('id')),true)
+ doc.addEventListener('click',e=>{
+   const a=e.target.closest('[data-act]')?.dataset.act
+   if(a)routes.add(a.split('|')[0])
+   if(e.target.id==='file'){dialogs++;e.preventDefault()}
+ },true)
+ w.fetch=async(path,o)=>{
+   pending++
+   try{
+     let status,response
+     await handler({method:o.method,headers:{authorization:o.headers.Authorization},query:Object.fromEntries(new URL(path,origin).searchParams),body:o.body&&JSON.parse(o.body)},
+      {setHeader(){},status(s){status=s;return this},json(d){response=reply(d,status)}})
+     return response
+   }finally{pending--}
+ }
+ w.eval('(()=>{'+script+'})()')
+}
+const $=q=>doc.querySelector(q),root=()=>$('#reauth[open]')||($('#modal').open?$('#modal'):$('#app'))
+const text=()=>root().textContent
+const settle=async()=>{do{await new Promise(r=>setImmediate(r))}while(pending);assert.deepEqual(faults,[])}
+const click=async el=>{assert(el&&!el.disabled);el.click();await settle()}
+const err=()=>$('#modal').open?$('#error').textContent:$('#toast').textContent
+const act=async a=>{
+ const b=root().querySelector('[data-act="'+a+'"]')
+ assert(b,a+' missing · '+err()+' · '+text().slice(-140))
+ await click(b)
+}
+const set=(k,v,event='input')=>{
+ const el=root().querySelector('[name="'+k+'"]')
+ assert(el,k);el.value=v;assert.equal(el.value,v,k)
+ el.dispatchEvent(new w.Event(event,{bubbles:true}))
+}
+const submit=async(id,values={})=>{
+ for(const [k,v] of Object.entries(values))set(k,v)
+ const f=root().querySelector('form#'+id)
+ assert(f,id+' missing '+err())
+ // Model Chromium's named input access, which jsdom alone does not do.
+ if(f.elements.namedItem('id'))Object.defineProperty(f,'id',{value:f.elements.namedItem('id'),configurable:true})
+ await click(f.querySelector('button:not([type=button])')||root().querySelector('[form="'+id+'"]'))
+}
+const nav=n=>act('nav|'+n)
+const approve=async()=>{await act('confirm');assert(!$('#modal').open,err())}
+const radio=(name,v)=>click($('#activity input[name="'+name+'"][value="'+v+'"]'))
+const totals=()=>Array.from(doc.querySelectorAll('#app .totals b'),b=>b.textContent)
+const login=()=>submit('login',{email:'owner@example.invalid',password})
+const dbDay=()=>body(date)
+const pick=async date=>{await act('choose');await submit('choose',{date})}
+const add=async(name,type,start,end)=>{
+ await act('add');await radio('type',type)
+ await submit('activity',{name,start:at(start),end:at(end)})
+ await approve()
+}
+try{
+ boot('#type=invite&access_token=invite')
+ assert(!w.location.hash)
+ await submit('activate',{password:'new-long-password',confirm:'wrong-password'})
+ assert.match(err(),/must match/)
+ await submit('activate',{password:'new-long-password',confirm:'new-long-password'})
+ assert.equal(password,'new-long-password')
+ await submit('login',{email:'owner@example.invalid',password:'incorrect'})
+ assert.match(err(),/failed/)
+ await login()
+ assert($('#app .hero'),err())
+ await act('profile');await submit('profileForm',{profile:'QA Owner'});await approve()
+ assert.equal((await body('tasks')).profile,'QA Owner')
+ await act('bounds');await act('boundNow|wake');assert.equal($('#bounds [name=wake]').value,at('18:00'))
+ await act('boundClear|wake');assert.equal($('#bounds [name=wake]').value,'')
+ await submit('bounds',{wake:at('10:00')});await approve()
+ await nav('Timeline')
+ await add('NY to Philly','Travel','10:00','18:00')
+ await add('Pack','Work','11:00','14:00')
+ await add('Personal call','Personal','13:45','14:00')
+ await add('Delivery','Delivery','11:30','13:00')
+ assert.deepEqual(totals(),['2h 45m','15m','8h','1h 30m','0m','8h'])
+ await act('editBounds');await submit('bounds',{status:'Day off'});await approve()
+ assert.deepEqual(totals(),['0m','15m','8h','1h 30m','0m','8h'])
+ await act('markRange');await submit('dayRange',{from:nextDate(date),to:date,status:'Vacation'})
+ await act('writeRange');assert.equal((await body(nextDate(date))).status,'Vacation')
+ assert.equal((await dbDay()).items.length,4)
+ await act('markRange');await submit('dayRange',{to:nextDate(date,2),status:'Working'})
+ failId=nextDate(date);await act('writeRange');assert.match(text(),/1 dates confirmed/)
+ failId='';await act('reload');assert.equal(await body(nextDate(date,2)),undefined)
+ assert.equal((await dbDay()).status,'Working')
+ console.log('Account, profile, wake, overlapping trip, away days and interrupted date range passed')
+ await act('add');set('name','Draft');set('notes','New task notes')
+ await act('fromEditor|category');await act('returnEditor')
+ assert.equal($('#activity textarea').value,'New task notes')
+ await act('fromEditor|category');await submit('editList',{label:'Admin'})
+ assert.match(err(),/already in use/)
+ await submit('editList',{label:'Airport',base:'Travel'});await act('confirm')
+ assert.equal($('#activity input[name=type]:checked').value,'Travel')
+ await act('fromEditor|type');await submit('editList',{label:'Train',base:'Travel'});await act('confirm')
+ await act('fromEditor|status');await submit('editList',{label:'Arrived',base:'Completed'});await act('confirm')
+ await click($('[data-clear=start]'));await click($('[data-now=start]'))
+ await submit('activity',{start:at('17:00'),end:at('18:00')});await act('revise')
+ assert.equal($('#activity textarea').value,'New task notes')
+ await click($('[data-clear=end]'));await click($('[data-now=end]'))
+ await click($('#modal button[form=activity]'));await approve()
+ const item=(await dbDay()).items.at(-1)
+ assert.equal(item.type,'Travel');assert.equal(item.category,'Airport')
+ const labels=(await body('tasks')).lists
+ await nav('Settings')
+ for(const l of labels){
+   await act('addLabel|'+l.kind+'|'+l.id)
+   await submit('editList',{label:l.label+' updated'});await approve()
+ }
+ await nav('Timeline');assert.match(text(),/Airport updated/)
+ for(const l of labels){
+   await nav('Settings');await act('addLabel|'+l.kind+'|'+l.id)
+   await act('removeLabel|'+l.kind+'|'+l.id);await approve()
+ }
+ await nav('Timeline');assert.match(text(),/Operations/)
+ await act('edit|'+date+'|'+item.id);await act('delete|'+item.id);await act('cancel')
+ assert.equal((await dbDay()).items.length,5)
+ await act('edit|'+date+'|'+item.id);await act('delete|'+item.id);await approve()
+ assert.equal((await dbDay()).items.length,4)
+ await act('add');await radio('state','Pending')
+ await submit('activity',{name:'Receipt submission'});await approve()
+ const plan=(await dbDay()).items.at(-1)
+ assert(!plan.start)
+ await act('quickState|Start|'+plan.id);await submit('activity');await approve()
+ now+=45
+ await act('quickState|Hold|'+plan.id);await click($('[data-now=end]'))
+ assert.equal($('#activity [name=state]:checked').value,'On Hold')
+ await submit('activity');await approve()
+ assert.equal((await dbDay()).items.at(-1).state,'On Hold')
+ now+=15
+ await act('quickState|Resume|'+plan.id);await submit('activity')
+ await act('revise');assert(!$('#modal [data-act^="delete"]'))
+ await submit('activity');await approve()
+ const resumed=(await dbDay()).items.at(-1)
+ assert.equal(resumed.resumedFrom,plan.id)
+ now+=30
+ await act('quickState|Finish|'+resumed.id);await submit('activity');await approve()
+ assert.deepEqual(totals(),['4h','15m','8h','1h 30m','15m','9h 30m'])
+ await click($('.track[data-act^="gap|"]'));await radio('type','Break')
+ await submit('activity',{name:'Tea'});await approve()
+ assert.equal(totals()[4],'0m')
+ console.log('Nested labels, duplicate check, edits, deletion, pending, start, hold, resume, finish and gap passed')
+ await nav('Tasks')
+ await act('newTask');await submit('task',{name:'Pack orders',due:date,notes:'Customer <A>'});await approve()
+ const task=(await body('tasks')).tasks[0]
+ await act('taskDetail|'+task.id);await act('editTask|'+task.id)
+ await submit('task',{due:nextDate(date)});await approve()
+ assert.equal((await body('tasks')).tasks[0].due,nextDate(date));assert.match(text(),/Tomorrow/)
+ await act('taskDetail|'+task.id);await act('startTask|'+task.id)
+ assert.equal($('#activity textarea').value,task.notes)
+ await submit('activity');await act('revise');await submit('activity');await approve()
+ assert.equal((await dbDay()).items.at(-1).taskId,task.id)
+ await nav('Tasks');await act('taskDetail|'+task.id);await act('day|'+date)
+ now+=360
+ boot();await login()
+ assert.match(text(),/Pack orders/);assert.match(text(),/15h 30m/)
+ await act('bounds');await act('boundNow|sleep')
+ assert.equal($('#bounds [name=sleep]').value,'2026-12-29T01:30')
+ await act('boundClear|sleep')
+ await submit('bounds',{sleep:at('01:30')});await act('reviseBounds')
+ assert.equal($('#bounds [name=sleep]').value,'2026-12-29T01:30')
+ await submit('bounds')
+ const stop=$('#close input').name
+ set(stop,'2026-12-29T01:45');assert.match(err(),/outside/)
+ await submit('close',{[stop]:'2026-12-29T01:00'})
+ assert.equal((await dbDay()).items.at(-1).end,'2026-12-29T01:00')
+ await nav('Tasks')
+ for(const expected of [true,false]){
+   await act('taskDetail|'+task.id);await act('toggle|'+task.id);await approve()
+   assert.equal((await body('tasks')).tasks[0].done,expected)
+ }
+ await act('taskDetail|'+task.id);await act('removeTask|'+task.id);await approve()
+ assert.equal((await body('tasks')).tasks.length,0)
+ await act('findNotes|receipt');assert.match(text(),/2 matching activities/)
+ await nav('History');await submit('quick',{q:'orders',type:'Work'})
+ assert.match(text(),/1 matching activities/)
+ await submit('find',{from:'2026-12-29',to:'2026-12-29',state:'Completed',at:'00:30',until:'00:50'})
+ assert.match(text(),/1 matching activities/)
+ await act('matches');assert.match(await blob.text(),/Pack orders/);assert.doesNotMatch(await blob.text(),/Personal call/)
+ await act('html');assert.match(await blob.text(),/Customer &lt;A&gt;/)
+ await act('print')
+ for(const n of [365,30,0])await act('range|'+n)
+ assert.equal($('#find [name=from]').value,'')
+ console.log('Task lifecycle, linked timer, overnight refresh, close day, filtered search and exports passed')
+ await nav('Reports');await pick(date);await act('csv')
+ assert.match(download,/2026-12-28.csv/);assert.match(await blob.text(),/"930","570","30","480","90","30"/)
+ await act('html');assert.match(await blob.text(),/Pack orders/);await act('print')
+ await act('backup');const backup=JSON.parse(await blob.text())
+ assert.equal(backup.length,3)
+ await nav('Timeline');await act('step|1');await act('step|-1')
+ await act('choose');await act('cal|2026-11-28');set('year','2024','change');set('month','2','change')
+ await act('pick|2024-02-29');assert.match(text(),/Feb 29/)
+ await pick(date);await nav('Dashboard')
+ assert.deepEqual(totals(),['9h 30m','30m','8h','1h 30m','30m','15h 30m'])
+ await act('moveLedger|1');await act('moveLedger|-1')
+ const chart=$('.splitChart button')
+ chart.focus();assert.match($('#detailLine').textContent,/Dec 1,/);chart.blur()
+ await act('inspect|'+date)
+ await click($('.ledgerGrid tbody td'));assert.match(text(),/December 1,/)
+ set('month','0','change');assert.match(text(),/Year ledger/)
+ set('year','2025','change');assert.equal(totals()[5],'0m');await act('moveLedger|1')
+ await act('inspect|2026-12-01');await act('periodExport|csv')
+ assert.match(download,/2026.csv/);assert.match(await blob.text(),/NY to Philly/)
+ await act('drill|2026-12-01');await act('periodExport|html')
+ assert.match(download,/2026-12.html/);assert.match(await blob.text(),/15h 30m/)
+ await act('periodExport|print');assert.equal(printed,3);assert.match(popup,/NY to Philly/)
+ await nav('Settings')
+ for(const t of ['Dark','Light','System']){
+   await act('theme|'+t)
+   assert.equal(doc.documentElement.dataset.theme,t==='Dark'?'dark':'light')
+ }
+ await act('mobile');assert(doc.body.classList.contains('phoneMode'))
+ await act('menu');await nav('Inbox');await act('mobile');assert(!doc.body.classList.contains('phoneMode'))
+ for(const section of ['Inbox','Assistant','Settings','Tasks']){
+   await nav(section)
+   for(const b of [...root().querySelectorAll('[data-act="connections"]')]){
+     await click(b);assert.match(text(),/Not connected/);await act('cancel')
+   }
+ }
+ await nav('Memory');await act('backup');assert.deepEqual(JSON.parse(await blob.text()),backup)
+ console.log('Daily reports, calendar, leap day, monthly and annual ledger, theme, menu and connection panels passed')
+ await nav('Import data');await act('upload');assert.equal(dialogs,1)
+ async function loadFile(content){
+   const file=$('#file')
+   Object.defineProperty(file,'files',{value:[{size:content.length,text:async()=>content}],configurable:true})
+   file.dispatchEvent(new w.Event('change',{bubbles:true}));await settle()
+ }
+ await loadFile('null');assert.match(err(),/JSON backup/)
+ await loadFile(JSON.stringify(backup));assert.match(err(),/No missing days/)
+ const restore='2026-11-25'
+ await loadFile(JSON.stringify([...backup,{id:restore,body:empty(restore)}]))
+ await act('restore|0');await approve()
+ assert.match(text(),/Nov 25/);assert.equal((await body(restore)).date,restore)
+ await act('bounds');await submit('bounds',{wake:restore+'T07:00'})
+ await db.query("UPDATE hakeem_records SET revision=revision+1 WHERE id=$1",[restore])
+ await act('confirm');assert.match(err(),/newer version/);assert(!(await body(restore)).wake)
+ await act('cancel')
+ for(let i=0;i<52;i++){
+   const s=nextDate('2026-01-01',i)
+   await db.query('insert into hakeem_records(id,body) values ($1,$2)',[s,empty(s)])
+ }
+ pages=[];await nav('Settings');await act('reload');assert.deepEqual(pages,[0,50])
+ await act('logout');assert($('#login'));assert(!text().includes('QA Owner'))
+ boot();await login();await nav('Timeline');await pick(date)
+ assert.equal(totals()[5],'15h 30m')
+ session=''
+ await nav('Settings');await act('reload');assert.match(text(),/Session expired/)
+ await act('dismissRenew')
+ await act('profile');await submit('profileForm',{profile:'Renewed'})
+ await act('confirm');assert.match(text(),/Session expired/)
+ await submit('renew',{email:'owner@example.invalid',password:'invalid'})
+ assert.match(text(),/failed/)
+ await submit('renew',{email:'owner@example.invalid',password})
+ assert.equal((await body('tasks')).profile,'QA Owner')
+ await approve();assert.equal((await body('tasks')).profile,'Renewed')
+ await db.exec(`set app.test='${other}'`)
+ assert.equal(await dbDay(),undefined)
+ await assert.rejects(db.exec("INSERT INTO hakeem_records(id,body) VALUES ('tasks','[]')"),/row-level security/)
+ await assert.rejects(db.exec("UPDATE hakeem_owner SET uid=auth.uid()"),/permission denied/)
+ await db.exec('reset role; set role anon')
+ await assert.rejects(db.exec('select * from hakeem_records'),/permission denied/)
+ console.log('Backup, missing-day restore, conflict, pagination, logout, expiration and database isolation passed')
+ const demo=['editDraft','applyDrafts','batch','reset','selectDrafts','draftEdit']
+ const cases=[...script.matchAll(/case '([^']+)'\s*:/g)].map(m=>m[1])
+ assert.deepEqual(cases.filter(k=>!demo.includes(k)&&!routes.has(k)&&!forms.has(k)),[])
+ console.log(routes.size,'action names and',forms.size,'form IDs exercised')
+}finally{w?.close();await db.close()}

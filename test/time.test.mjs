@@ -94,3 +94,18 @@ test('Resume keeps hold history and excludes idle minutes, including after midni
     assert.equal(stateOf(late),'Completed');
     assert.equal(totals(closed,now).values[0],105);
 });
+test('Clock search skips missing spring minutes and finds both autumn hours',()=>{
+    const interval=(date,start,end)=>({...empty(date),items:[item('Travel',date+'T'+start,date+'T'+end)]})
+    const spring=interval('2026-03-08','01:00','04:00')
+    assert.equal(search([spring],{at:'02:30'}).length,0)
+    assert.equal(search([spring],{at:'03:30'}).length,1)
+    const autumn=interval('2026-11-01','01:55','02:05')
+    assert.equal(search([autumn],{at:'01:10'}).length,1)
+    assert.equal(search([autumn],{at:'02:05'}).length,0)
+})
+test('Historical pending start alone adds no fictitious minute to time search',()=>{
+    const pending={...late,state:'Pending',end:''}
+    assert.equal(search([day([pending])],{at:'23:00'}).length,0)
+    assert.equal(search([day([pending])],{state:'Pending'}).length,1)
+    assert.throws(()=>validate(day([{...pending,start:0}])))
+})
