@@ -45,7 +45,7 @@ export default async function handle(req, res) {
         }
         if (req.method==='POST' && req.body?.bridge){
             const {bridge:op,service,id}=req.body
-            if(!['pair','revoke','list','approve','discard','queue'].includes(op))
+            if(!['pair','revoke','list','approve','discard','queue','smart','undo'].includes(op))
                 return send(400,{error:'Unknown request.'})
             let p={}, secret
             if(op==='pair'||op==='revoke'){
@@ -62,7 +62,8 @@ export default async function handle(req, res) {
                 catch{return send(400,{error:'Check the proposed record.'})}
                 p={id,target,body,revision,settingsRevision}
             }
-            if(op==='discard')p={id}
+            if(op==='discard'||op==='undo')p={id}
+            if(op==='smart')p={enabled:req.body.enabled,paired:req.body.paired}
             if(op==='queue'){
                 const {date,message,settingsRevision,revision}=req.body
                 if(typeof message!=='string'||!message.trim()||message.length>60000)return send(400,{error:'Review the recap length.'})

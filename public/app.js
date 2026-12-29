@@ -314,30 +314,38 @@ function liveAssistant(){
  })
  const feed=card(top('Waiting for review',btn('syncAgent','Refresh','link'))+
    (rows.length?rows.map(row=>actionRow(...row)).join(''):'<p>'+(integration?'No pending drafts.':'Refresh to load drafts.')+'</p>')+
-   '<small>Only approved drafts change your records. Review every item in a checklist before approving the group.</small>')
+   '<small>Pending drafts stay out of your records until you approve them. Review every item in a checklist.</small>')
  const setup=group('Private connections',[
    ['Hermes',statusLabel('hermes'),connectionAction('hermes'),'monitor',0,'linkService|hermes'],
    ['Personal email',statusLabel('mail'),connectionAction('mail'),'mail',1,'linkService|mail'],
    ['Bedtime recap','Choose a closed day, then review the email.','Reports','moon',2,'nav|Reports']
  ])
- const history=(integration?.mail||[]).map(m=>'<p><b>'+esc(m.id)+'</b><br>'+esc(({submitted:'Submitted to Google',queued:'Waiting for sender',claimed:'Delivery unverified · check Sent'})[m.state])+' · '+esc(local(Date.parse(m.changed)).replace('T',' '))+' ET</p>').join('')
- return divider(feed,setup)+card(top('Report history')+(history||'<p>No messages queued yet.</p>')+'<small>Morning briefing at 7 AM Eastern after setup. Bedtime email needs approval for each waking day.</small>')+
- note('Use a private Hermes chat. Try “I travelled from 8 AM to 4 PM and worked from 9 AM to noon.” Review both drafts here. The trip keeps all eight hours.')
+ const history=[...integration?.mail||[],...integration?.requests||[]].sort((a,b)=>Date.parse(b.changed)-Date.parse(a.changed)).map(m=>'<p><b>'+esc(m.id.startsWith('report-')?'Requested report · '+m.id.slice(-6):m.id)+'</b><br>'+esc(({cancelled:'Cancelled',submitted:'Submitted to Google',queued:'Waiting for sender',claimed:'Delivery unverified · check Sent'})[m.state])+' · '+esc(local(Date.parse(m.changed)).replace('T',' '))+' ET</p>').join('')
+ const readableSummary=s=>s.replace(/(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/g,(_,day,time)=>day+' '+clock('0000-00-00T'+time))
+ const saves=(integration?.history||[]).map(r=>actionRow(readableSummary(r.summary),
+   (r.undone_at?'Undone':'Saved')+' · '+local(Date.parse(r.saved_at)).replace('T',' ')+' ET',
+   r.undoable?'Undo':'', 'history',0,r.undoable?'undoPreview|'+r.id:'')).join('')
+ const smart=integration?.links.hermes||saves?card(top('Smart approval'+(integration.smart?' · On':' · Off'),integration.links.hermes?btn('linkService|hermes','Manage','link'):'')+
+   '<p>'+(integration.smart?'Clear reports can save immediately. Check your latest automatic saves here.':'Hermes requests go to review. Enable automatic saves in Manage Hermes.')+'</p>'+
+   (saves?saves+'<small>Undo is available for the latest automatic save until that record changes. It cannot recall an email.</small>':'')):''
+ return divider(feed,setup)+smart+card(top('Report history')+(history||'<p>No messages queued yet.</p>')+'<small>Morning briefing at 7 AM Eastern after setup. Bedtime email needs approval for each waking day.</small>')+
+ note('Use a private Hermes chat. Try “I travelled from 8 AM to 4 PM and worked from 9 AM to noon.” Check both entries here. The trip keeps all eight hours.')
 }
 async function servicePanel(k){
  integration=await bridgeCall('list')
  const mail=k==='mail'
  const link=integration.links[k]
  openModal(serviceName(k),'<p>'+esc(statusLabel(k))+'</p>'+
-   (mail?'<p>Send only to <b>'+esc(integration.email)+'</b>. A private Google script checks for approved recaps about every ten minutes. It requests your morning briefing at 7 AM Eastern, with retries until noon. Timing can vary.</p><p>The briefing includes due and overdue task titles and yesterday’s totals. No inbox or calendar access.</p>'+btn('mailScript','Get Google script','link'):
-     '<p>Hermes can read the last seven waking dates, including activity names, types and times. Task lookups include only lists you share in Tasks. It can submit drafts and check receipts. It cannot approve, edit or delete saved records, access notes or send mail.</p><p>Information used in chat may reach your chosen AI provider. Only connect a private agent.</p>')+
+   (mail?'<p>Send only to <b>'+esc(integration.email)+'</b>. A private Google script checks for approved recaps about every ten minutes. It requests your morning briefing at 7 AM Eastern, with retries until noon. Timing can vary.</p><p>The briefing includes due and overdue task titles and yesterday’s totals. No inbox or calendar access.</p><p>'+ (integration.reports?'Your sender supports requested reports.':'To add requested reports, use the latest Google script. If already installed, replace the code in your existing project. Keep the same key and trigger.')+'</p>'+btn('mailScript','Get Google script','link'):
+     '<p>Hermes can read the last seven waking dates, including activity names, types and times. Task lookups include only lists you share in Tasks. It can submit drafts and check receipts. It cannot read notes or approve drafts.</p><p>Information used in chat may reach your chosen AI provider. Only connect a private agent.</p>'+
+     (link?'<h3>Smart approval · '+(integration.smart?'On':'Off')+'</h3><p>This key can '+(integration.smart?'':'be allowed to ')+'save activities, including late entries, start and finish timers, record wake and bedtime, add tasks and complete shared tasks. Bedtime closes running timers. With a compatible sender, this key can queue requested reports to your personal address. Turning this off cancels unclaimed requested reports. Corrections and bedtime emails still need review. Undo the last automatic save in Assistant.</p>'+btn('changeSmart|'+(integration.smart?'off':'on'),integration.smart?'Turn off smart approval':'Enable smart approval','main'):''))+
    '<p>'+(link?'Replacing this key stops the current connection.':'A private key will appear once. Never paste it into a chat.')+'</p><div class="actions">'+btn('makeKey|'+k,link?'Replace key':'Create private key','main')+(link?btn('stopKey|'+k,'Disconnect','bad'):'')+'</div>')
 }
 async function mailScript(){
  const r=await fetch('/mail-setup.txt',{cache:'no-store'})
  if(!r.ok)throw Error('Unable to load the Google script.')
  const source=(await r.text()).replace('__HAKEEM_SITE__',()=>JSON.stringify(location.origin)).replace('__HAKEEM_EMAIL__',()=>JSON.stringify(integration.email))
- openModal('Google Apps Script','<p>Open <a href="https://script.google.com/home" target="_blank" rel="noopener noreferrer">Google Apps Script</a> as '+esc(integration.email)+'. In a new private project replace the editor contents with this script.</p><textarea id="pairValue" aria-label="Google script" readonly>'+esc(source)+'</textarea>'+btn('copySetup','Copy script','main')+'<p>In Project Settings add the script property <b>HAKEEM_MAIL_KEY</b> using your private email key. Save and run <b>installHakeem</b> once. Review Google’s permissions. Check Triggers for <b>hakeemTick</b>.</p>'+btn('linkService|mail','Back to email setup','link'))
+ openModal('Google Apps Script','<p>Open <a href="https://script.google.com/home" target="_blank" rel="noopener noreferrer">Google Apps Script</a> as '+esc(integration.email)+'. Use your existing private project if you have one. Replace the editor contents with this script.</p><textarea id="pairValue" aria-label="Google script" readonly>'+esc(source)+'</textarea>'+btn('copySetup','Copy script','main')+'<p>Keep your existing key. For first setup, in Project Settings add the script property <b>HAKEEM_MAIL_KEY</b> using your private email key. Save and run <b>installHakeem</b> once. Review Google’s permissions. Check Triggers for <b>hakeemTick</b>.</p>'+btn('linkService|mail','Back to email setup','link'))
 }
 async function makeKey(k){
  const {secret,email}=await bridgeCall('pair',{service:k})
@@ -614,7 +622,20 @@ function draftStats(){
 async function action(value) {
     const [k, a, id] = value.split('|');
     switch (k) {
-        case 'syncAgent':modal.close();await loadAssistant();render();say('Latest drafts loaded.');break
+        case 'syncAgent':modal.close();await loadAssistant();render();say('Records refreshed.');break
+        case 'changeSmart':
+          await bridgeCall('smart',{enabled:a==='on',paired:integration.links.hermes.created})
+          modal.close();await loadAssistant();render()
+          say(integration.smart?'Smart approval enabled.':'Automatic saves are off.');break
+        case 'undoPreview':{
+          const row=integration.history.find(r=>r.id===a&&r.undoable)
+          if(!row)throw Error('Refresh Assistant to see your latest save.')
+          openModal('Undo automatic save?', '<p>'+esc(row.summary)+'</p><p>Restore the previous '+(row.target==='tasks'?'task list':'timeline for '+esc(row.target))+'. Emails already queued or sent stay unchanged.</p>'+btn('undoSave|'+a,'Confirm undo','bad'))
+          break
+        }
+        case 'undoSave':
+          await bridgeCall('undo',{id:a});modal.close();await loadAssistant();render()
+          say('Automatic save undone.');break
         case 'linkService':await servicePanel(a);break
         case 'mailScript':await mailScript();break
         case 'makeKey':await makeKey(a);break
@@ -774,7 +795,7 @@ async function action(value) {
             const visible=sharedNames(),shared=visible.includes(taskFilter)
             const sharedTaskLists=shared?visible.filter(n=>n!==taskFilter):[...visible,taskFilter]
             review(shared?'Stop sharing this list?':'Share with Hermes?',{...settingsBody(),sharedTaskLists},
-              taskFilter+' · '+(shared?'Future lookups will stop. Copies in past chats may remain.':'Allow Hermes and its model provider to see the list name, task titles, due dates, completion status and task IDs for current and future entries on this list. Task notes stay private. Any saved changes still require your approval.'),'tasks')
+              taskFilter+' · '+(shared?'Future lookups will stop. Copies in past chats may remain.':'Allow Hermes and its model provider to see the list name, task titles, due dates, completion status and task IDs for current and future entries on this list. Task notes stay private. With smart approval, Hermes can add and complete tasks here.'),'tasks')
             break
         }
         case 'newTask':case 'editTask':{

@@ -15,7 +15,7 @@ function hakeemRequest(op, id) {
   if (!key || !/^hk_[a-f0-9]{64}$/.test(key)) throw Error('Set HAKEEM_MAIL_KEY in Project Settings.')
   const r = UrlFetchApp.fetch(site + '/api/hermes', {method:'post', contentType:'application/json',
     headers:{Authorization:'Bearer '+key}, followRedirects:false, muteHttpExceptions:true,
-    payload:JSON.stringify({op,id})})
+    payload:JSON.stringify({op,id,reports:true})})
   if (r.getResponseCode() === 401) { stopHakeem(); throw Error('Key revoked. Trigger stopped.') }
   if (r.getResponseCode() !== 200) throw Error('Check Hakeem mail status.')
   return JSON.parse(r.getContentText())
@@ -31,9 +31,10 @@ function hakeemTick() {
     for (let i=0; i<3; i++){
       const item=hakeemRequest('claim')
       if (item.empty) return
-      if (!/^(morning|bedtime)-\d{4}-\d{2}-\d{2}$/.test(item.id) || !item.message) throw Error('Invalid mail item.')
-      const label=item.id.startsWith('morning-')?'Morning briefing':'Daily summary'
-      MailApp.sendEmail(recipient,'Hakeem | '+label+' | '+item.id.slice(-10),item.message)
+      const requested=/^report-[0-9a-f-]{36}$/.test(item.id)
+      if ((!requested && !/^(morning|bedtime)-\d{4}-\d{2}-\d{2}$/.test(item.id)) || !item.message) throw Error('Invalid mail item.')
+      const label=requested?'Requested report':item.id.startsWith('morning-')?'Morning briefing':'Daily summary'
+      MailApp.sendEmail(recipient,'Hakeem | '+label+(requested?'':' | '+item.id.slice(-10)),item.message)
       if(!hakeemRequest('sent',item.id).ok) throw Error('Check Sent before retrying.')
     }
   } finally { lock.releaseLock() }

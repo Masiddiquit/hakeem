@@ -74,6 +74,9 @@ test('Google sender uses the owner only, one trigger, approved mail, no early di
  clock='0700';env.hakeemTick();env.hakeemTick()
  assert.deepEqual(sent,[[owner,'Hakeem | Morning briefing | '+date,'No tasks scheduled today.']])
  assert.equal(requests.filter(x=>x==='sent').length,1)
+ keys.push({id:'report-11111111-1111-4111-8111-111111111111',message:'Research findings'})
+ env.hakeemTick()
+ assert.deepEqual(sent.at(-1),[owner,'Hakeem | Requested report','Research findings'])
  env.stopHakeem();assert.equal(triggers.length,0)
 })
 test('Named lists stay private until shared and match stable task IDs after reordering',()=>{
@@ -94,4 +97,16 @@ test('Named lists stay private until shared and match stable task IDs after reor
  assert.throws(()=>make(x,{...shared,tasks:shared.tasks.slice(1)}))
  assert.throws(()=>make(x,{...shared,tasks:shared.tasks.map(t=>t.name==='C'?{...t,listName:'Other'}:t)}))
  for(const invalid of [{completeIds:[]},{completeIds:['group-1','group-1']},{items:[{name:'A'}],...x},{items:[{name:'A'},{name:' a '}]},{items:[{name:'B',due:'2027-02-29'}]}])assert.throws(()=>make(invalid,shared))
+})
+
+test('Late warehouse trip keeps the times reported, including when wake is added later',()=>{
+ let day=plan(empty(date),{kind:'activity',name:'Warehouse trip',type:'Travel',start:at('14:00'),end:at('16:00')},'trip')
+ assert.equal(day.items[0].state,'Completed')
+ assert.equal(day.wake,'')
+ day=plan(day,{kind:'wake',start:at('09:00')})
+ day=plan(day,{kind:'activity',name:'Call',type:'Work',start:at('15:00'),end:at('15:20')},'work')
+ const summary=totals(day,minute(at('18:00')))
+ assert.deepEqual(summary.values,[20,0,120,0,420])
+ assert.equal(summary.awake,540)
+ assert.equal(day.items[0].end,at('16:00'))
 })
