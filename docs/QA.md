@@ -17,7 +17,7 @@ The control test uses the owner interface with a fixed Eastern clock. It routes 
 
 | Area | Expected result |
 | --- | --- |
-| Account | Mismatched activation passwords and incorrect sign-in fail. Owner can sign in and change display name. Signing out clears the page. An expired session allows sign-in and a deliberate retry without replaying writes. |
+| Account | Mismatched activation passwords and incorrect sign-in fail. Owner can sign in and change display name. Reload, restart with persistent cookies, let the access token expire and retry a read. Transient service outages offer retry. Sign-out clears both cookies. Revocation requires sign-in and deliberate retry without replaying writes. Set IDLE_TEST=1 for a 125-second pause in the control suite. |
 | Isolation | Non-owners cannot view owner rows, create private records or change the owner. Anonymous reads fail. |
 | Navigation | Primary actions open the appropriate form or destination. Mobile Tasks opens a task. The menu and the desktop phone-preview exit work independently. |
 | Editor | Name, category, notes and times survive review and revision. Both Review buttons work even with an input named id. Nested label creation returns to the activity. Duplicate built-in names fail. |

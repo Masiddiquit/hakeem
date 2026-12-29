@@ -8,7 +8,7 @@ const preview = false;
 const today = () => preview?'2026-12-21':local().slice(0,10);
 let displayName=preview?'Demo':'Owner';
 const initials=()=>displayName.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
-let date = today(), view = 'Today', token = '', records = new Map(), filter = {}, busy = false;
+let date = today(), view = 'Today', signedIn = false, invitation = '', records = new Map(), filter = {}, busy = false;
 let theme='System';try{theme=localStorage.getItem('hk-theme')||'System'}catch{}
 const sys = matchMedia('(prefers-color-scheme: dark)');
 function appearance() { document.documentElement.dataset.theme = (theme === 'System' ? (sys.matches ? 'Dark' : 'Light') : theme).toLowerCase(); }
@@ -41,8 +41,9 @@ function openModal(name, s) {
 const reauth=document.createElement('dialog')
 reauth.id='reauth'
 document.body.append(reauth)
+const rememberDevice='<label class="remember"><input type="checkbox" name="remember" checked>Keep me signed in on this device</label>'
 function signInAgain(){
- reauth.innerHTML='<h2>Session expired</h2><p>Sign in again, then retry. Your open draft stays here.</p><form id="renew" class="stack">'+field('email','Email','','email','autocomplete="username" required')+field('password','Password','','password','autocomplete="current-password" required')+submit('Sign in again')+btn('dismissRenew','Back','link')+'</form><p role="alert" class="bad"></p>'
+ reauth.innerHTML='<h2>Session expired</h2><p>Sign in again, then retry. Your open draft stays here.</p><form id="renew" class="stack">'+field('email','Email','','email','autocomplete="username" required')+field('password','Password','','password','autocomplete="current-password" required')+rememberDevice+submit('Sign in again')+btn('dismissRenew','Back','link')+'</form><p role="alert" class="bad"></p>'
  reauth.showModal()
 }
 reauth.addEventListener('close',()=>{reauth.innerHTML=''})
@@ -54,11 +55,16 @@ const problem = e => {
  $('#error').scrollIntoView?.({block:'nearest'})
 }
 async function api(method, body, suffix = '') {
-    const r = await fetch('/api/records' + suffix, { method, cache: 'no-store', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: body && JSON.stringify(body) });
+    const headers = { 'Content-Type':'application/json', 'X-Hakeem-Client':'web' }
+    if(body?.activate && invitation)headers.Authorization='Bearer '+invitation
+    const request=()=>fetch('/api/records'+suffix,{method,cache:'no-store',credentials:'same-origin',headers,body:body&&JSON.stringify(body)})
+    // One tab at a time can rotate the browser's shared refresh cookie.
+    const r = navigator.locks ? await navigator.locks.request('hakeem-session', request) : await request()
     const data = await r.json();
     if (!r.ok){
         const error=Error(data.error || 'Unable to verify records.')
-        error.expired=r.status===401 && token && !body?.login && !body?.activate && !body?.logout
+        error.status=r.status
+        error.expired=r.status===401 && signedIn && !body?.login && !body?.activate && !body?.logout
         throw error
     }
     return data;
@@ -81,8 +87,9 @@ function login(){
  const params=new URLSearchParams(location.hash.slice(1))
  const activate=!preview&&['invite','recovery'].includes(params.get('type'))&&params.get('access_token')
  if(!preview&&location.hash)history.replaceState(null,'',location.pathname)
- if(activate)token=activate
- const form=activate?'<h1>Set your password</h1><p>Choose a unique password for your private Hakeem account.</p><form id="activate" class="stack">'+field('password','New password','','password','minlength="12" autocomplete="new-password" required')+field('confirm','Repeat password','','password','minlength="12" autocomplete="new-password" required')+'<button class="main">Save password</button></form>':'<h1>Welcome back</h1><p>Sign in to your private workspace.</p><form id="login" class="stack">'+field('email','Email','','email','autocomplete="username" required')+field('password','Password','','password','autocomplete="current-password" required')+'<button class="main">Sign in</button></form>'
+ signedIn=false
+ invitation=activate||''
+ const form=activate?'<h1>Set your password</h1><p>Choose a unique password for your private Hakeem account.</p><form id="activate" class="stack">'+field('password','New password','','password','minlength="12" autocomplete="new-password" required')+field('confirm','Repeat password','','password','minlength="12" autocomplete="new-password" required')+'<button class="main">Save password</button></form>':'<h1>Welcome back</h1><p>Sign in to your private workspace.</p><form id="login" class="stack">'+field('email','Email','','email','autocomplete="username" required')+field('password','Password','','password','autocomplete="current-password" required')+rememberDevice+'<button class="main">Sign in</button></form>'
  app.innerHTML='<div class="login"><div class="cover"><h1>Make every<br>hour yours.</h1><p>Keep a private timeline of work, travel and everything in between.</p></div><section>'+brand+form+'<small>Owner access only · No public registration</small></section></div>'
  if(params.get('error'))say('This invitation cannot be used. Request a new link.')
 }
@@ -788,16 +795,19 @@ async function action(value) {
             await load();modal.close();say('Latest records loaded.');
             render();
             break;
+        case 'retrySession':await resumeSession();break
         case 'logout': {modal.close();rangeDraft=[];savedEditor=null;date=today();view='Today';
+            try{localStorage.setItem('hk-signout',String(Date.now()))}catch{}
             const done = api('POST', { logout: true });
-            token = '';integration=null;reviewing=null;taskFilter='';
+            signedIn=false;integration=null;reviewing=null;taskFilter='';
             displayName='Owner';annual=false;document.body.classList.remove('phoneMode');
             records.clear();
             pending = null;
             filter = {};
             modal.innerHTML = '';
             login();
-            await done.catch(()=>say('Signed out here. Server sign-out could not be confirmed.'));
+            try { await done; localStorage.removeItem('hk-signout') }
+            catch { say('Could not confirm sign-out. Reconnect and reload before leaving this device.') }
             break;
         }
     }
@@ -825,11 +835,10 @@ async function submitForm(form) {
         case 'activate':{
             if(values.password!==values.confirm)throw Error('The passwords must match.')
             await api('POST',{activate:true,password:values.password})
-            token='';login();say('Password saved. Sign in with your email.');break
+            invitation='';login();say('Password saved. Sign in with your email.');break
         }
         case 'renew':{
-            const account=await api('POST',{login:true,...values})
-            token=account.token
+            await signIn(values)
             reauth.close()
             const msg='Signed in. Retry your last action.'
             if(modal.open)$('#error').textContent=msg
@@ -837,8 +846,7 @@ async function submitForm(form) {
             break
         }
         case 'login':
-            const account=await api('POST', { login: true, ...values })
-            token=account.token;displayName=account.displayName||'Owner'
+            await signIn(values)
             await load();
             render();
             break;
@@ -931,7 +939,7 @@ document.addEventListener('change',async e=>{
    const file=e.target.files[0]
    if(file.size>15000000)throw Error('Choose a file under 15 MB.')
    const raw=await file.text()
-   if(!e.target.isConnected||!preview&&!token)return
+   if(!e.target.isConnected||!preview&&!signedIn)return
    const backup=JSON.parse(raw)
    if(!Array.isArray(backup))throw Error('Choose a Hakeem JSON backup.')
    // A missing custom list must not silently change a completed activity into a pending plan.
@@ -969,7 +977,7 @@ document.addEventListener('click', e => {
 });
 // Keep timers current without interrupting a draft or moving keyboard focus.
 if (!preview) setInterval(()=>{
-    if (token && !busy && !modal.open && !document.hidden && !$('#login, #activate, #reauth[open]') &&
+    if (signedIn && !busy && !modal.open && !document.hidden && !$('#login, #activate, #reauth[open]') &&
         (['Today','Timeline','Reports','Dashboard'].includes(view) && (view==='Dashboard'||!day().sleep)) &&
         document.activeElement===document.body) render()
 }, 30000)
@@ -1176,9 +1184,42 @@ function exportPeriod(mode){
  win.document.close();win.focus();win.print()
 }
 
+async function signIn(values){
+ const account=await api('POST',{login:true,...values,remember:values.remember==='on'})
+ signedIn=account.signedIn
+ displayName=account.displayName||'Owner'
+ try{localStorage.removeItem('hk-signout')}catch{}
+}
+async function resumeSession(){
+ if(location.hash){login();return}
+ app.innerHTML='<p role="status">Opening Hakeem…</p>'
+ try{
+   let pendingLogout=false
+   try{pendingLogout=!!localStorage.getItem('hk-signout')}catch{}
+   if(pendingLogout){
+     await api('POST',{logout:true})
+     try{localStorage.removeItem('hk-signout')}catch{}
+     login();return
+   }
+   const session=await api('POST',{restore:true})
+   if(!session.signedIn){login();return}
+   displayName=session.displayName||'Owner'
+   signedIn=true
+   await load()
+   render()
+ }catch(e){
+   signedIn=false
+   if(e.status===401){login();return}
+   app.innerHTML='<section class="card"><h1>Unable to reach Hakeem</h1><p>Check your connection and try again.</p>'+btn('retrySession','Try again','main')+'</section>'
+ }
+}
 if (preview) {
     seed();
     render();
+} else {
+    window.addEventListener('storage',e=>{
+        if(e.key==='hk-signout' && e.newValue && signedIn)location.reload()
+    })
+    window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+    run(resumeSession)
 }
-else
-    login();

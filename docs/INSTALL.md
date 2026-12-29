@@ -39,7 +39,7 @@ Deploy, then open the HTTPS URL and sign in. If any setting is missing the API r
 ## 3. Verify before using the tracker
 
 - In a signed-out window verify that no records or sign-up controls appear. The records endpoint must reject unsigned requests.
-- Sign in, choose a test date, save a wake time, enter a sample activity, refresh and sign in again. Confirm persistence.
+- Sign in, choose a test date, save a wake time, enter a sample activity, refresh and confirm the day appears without another login. Close and reopen the browser with **Keep me signed in on this device** selected. Verify **Settings → Sign out** clears the session and reloading returns to sign-in.
 - In two windows, edit the same day. The second stale save must be rejected. Copy unsaved changes before reloading.
 - Search by time and download a CSV. Use **Print / save PDF** in a browser that supports PDF output.
 - Test a bedtime after midnight and an off day. Inspect the time balance before using it for real records.

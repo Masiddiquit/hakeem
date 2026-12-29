@@ -6,7 +6,7 @@ import remote from '../api/hermes.js'
 import handler from '../api/records.js'
 import {minute, empty, nextDate} from '../public/time.js'
 const require=createRequire(import.meta.url)
-const {JSDOM}=require('jsdom'), {PGlite}=require('@electric-sql/pglite')
+const {JSDOM,CookieJar}=require('jsdom'), {PGlite}=require('@electric-sql/pglite')
 const read=f=>readFileSync(f,'utf8')
 const db=new PGlite()
 const uid='11111111-1111-4111-8111-111111111111'
@@ -22,6 +22,7 @@ await db.exec(read('supabase/migrations/20261229011726_private_assistant_bridge.
 await db.exec(read('supabase/migrations/20261229013105_opt_in_task_lists.sql'))
 await db.exec(`insert into hakeem_owner values(true,'${uid}');
  set role authenticated; set app.test='${uid}';`)
+let unavailable=false,jar=new CookieJar(),refresh='',rotations=0
 const origin='https://example.invalid'
 Object.assign(process.env,{SUPABASE_URL:origin,SUPABASE_PUBLISHABLE_KEY:'fixture',OWNER_UID:uid})
 let password='initial-password',session='invite',failId='',pages=[],pending=0
@@ -33,9 +34,13 @@ globalThis.fetch=async(url,opts)=>{
  assert.equal(host,origin)
  const x=opts.body&&JSON.parse(opts.body)
  if(path==='/auth/v1/token') {
-   if(x.password!==password||x.email!=='owner@example.invalid')return reply({},400)
+   if(q.get('grant_type')==='refresh_token'){
+      if(!refresh||x.refresh_token!==refresh)return reply({},400)
+      rotations++
+   }else if(x.password!==password||x.email!=='owner@example.invalid')return reply({},400)
    session=crypto.randomUUID()
-   return reply({user:{id:uid},access_token:session})
+   refresh=crypto.randomUUID()
+   return reply({user:{id:uid},access_token:session,refresh_token:refresh,expires_in:60})
  }
  if(path==='/rest/v1/rpc/hakeem_bridge'||path==='/rest/v1/rpc/hakeem_shared_tasks'){
    const key=opts.headers['x-hakeem-key']
@@ -50,10 +55,11 @@ globalThis.fetch=async(url,opts)=>{
  }
  if(!session||opts.headers.Authorization!=='Bearer '+session)return reply({},401)
  if(path==='/auth/v1/user'){
+    if(unavailable)return reply({},503)
     if(opts.method==='PUT')password=x.password
     return reply({id:uid,email:'owner@example.invalid'})
  }
- if(path==='/auth/v1/logout'){session='';return reply({})}
+ if(path==='/auth/v1/logout'){session='';refresh='';return reply({})}
  assert.equal(path,'/rest/v1/hakeem_records')
  if(!x){
    pages.push(+q.get('offset'))
@@ -73,7 +79,7 @@ let copied='',now=minute(at('18:00')), w,doc,blob,download,printed=0,popup='',di
 const routes=new Set(),forms=new Set(),faults=[]
 function boot(hash='',demo=false){
  w?.close()
- w=new JSDOM(read('public/index.html'),{url:origin+'/'+hash,runScripts:'outside-only'}).window
+ w=new JSDOM(read('public/index.html'),{url:origin+'/'+hash,cookieJar:jar,runScripts:'outside-only'}).window
  doc=w.document
  w.addEventListener('error',e=>faults.push(e.message))
  w.matchMedia=()=>({matches:false})
@@ -98,8 +104,10 @@ function boot(hash='',demo=false){
    pending++
    try{
      let status,response
-     await handler({method:o.method,headers:{authorization:o.headers.Authorization},query:Object.fromEntries(new URL(path,origin).searchParams),body:o.body&&JSON.parse(o.body)},
-      {setHeader(){},status(s){status=s;return this},json(d){response=reply(d,status)}})
+     await handler({method:o.method,headers:{authorization:o.headers.Authorization,'x-hakeem-client':o.headers['X-Hakeem-Client'],cookie:jar.getCookieStringSync(origin)},query:Object.fromEntries(new URL(path,origin).searchParams),body:o.body&&JSON.parse(o.body)},
+      {setHeader(name,v){
+        if(name==='Set-Cookie')for(const cookie of v)jar.setCookieSync(cookie,origin)
+      },status(s){status=s;return this},json(d){response=reply(d,status)}})
      return response
    }finally{pending--}
  }
@@ -142,7 +150,7 @@ const add=async(name,type,start,end)=>{
  await approve()
 }
 try{
- boot('#type=invite&access_token=invite')
+ boot('#type=invite&access_token=invite');await settle()
  assert(!w.location.hash)
  await submit('activate',{password:'new-long-password',confirm:'wrong-password'})
  assert.match(err(),/must match/)
@@ -150,8 +158,36 @@ try{
  assert.equal(password,'new-long-password')
  await submit('login',{email:'owner@example.invalid',password:'incorrect'})
  assert.match(err(),/failed/)
+ assert($('#login [name=remember]').checked)
  await login()
  assert($('#app .hero'),err())
+ assert.equal(doc.cookie,'')
+ assert.equal(jar.getCookiesSync(origin).length,2)
+ boot();await settle()
+ assert($('#app .hero'),'page reload should restore sign-in')
+ unavailable=true
+ boot();await settle()
+ assert.match(text(),/Unable to reach/)
+ assert(!$('#login'))
+ unavailable=false
+ await act('retrySession')
+ assert($('#app .hero'),'temporary failures must preserve the session')
+ // Recreate the browser cookie jar using only unexpired persistent cookies.
+ const restart=()=>{
+   const saved=jar.serializeSync()
+   saved.cookies=saved.cookies.filter(c=>c.maxAge>0)
+   jar=CookieJar.deserializeSync(saved)
+   boot()
+ }
+ restart();await settle()
+ assert($('#app .hero'),'restart should restore sign-in')
+ if(process.env.IDLE_TEST==='1')await new Promise(resolve=>setTimeout(resolve,125000))
+ session=''
+ await nav('Settings');await act('reload')
+ assert.equal(rotations,1)
+ assert(!$('#reauth[open]'))
+ await nav('Today')
+ console.log('Persistent sign-in, restart, idle session renewal and cookie privacy passed')
  await act('profile');await submit('profileForm',{profile:'QA Owner'});await approve()
  assert.equal((await body('tasks')).profile,'QA Owner')
  await act('bounds');await act('boundNow|wake');assert.equal($('#bounds [name=wake]').value,at('18:00'))
@@ -240,7 +276,9 @@ try{
  assert.equal((await dbDay()).items.at(-1).taskId,task.id)
  await nav('Tasks');await act('taskDetail|'+task.id);await act('day|'+date)
  now+=360
- boot();await login()
+ session=''
+ boot();await settle()
+ assert.equal(rotations,2)
  assert.match(text(),/Pack orders/);assert.match(text(),/15h 30m/)
  await act('bounds');await act('boundNow|sleep')
  assert.equal($('#bounds [name=sleep]').value,'2026-12-29T01:30')
@@ -329,7 +367,15 @@ try{
  }
  pages=[];await nav('Settings');await act('reload');assert.deepEqual(pages,[0,50])
  await act('logout');assert($('#login'));assert(!text().includes('QA Owner'))
- boot();await login();await nav('Timeline');await pick(date)
+ assert.equal(jar.getCookiesSync(origin).length,0)
+ boot();await settle()
+ assert($('#login'))
+ $('#login [name=remember]').checked=false
+ await login()
+ assert.equal(jar.getCookiesSync(origin).length,2)
+ boot();await settle();assert($('#app .hero'))
+ restart();await settle();assert($('#login'))
+ await login();await nav('Timeline');await pick(date)
  assert.equal(totals()[5],'15h 30m')
  // Verify individual shortcuts including duplicate targets in different panels.
  // Expected effects are independent of their data-act values.
@@ -505,7 +551,7 @@ try{
  assert.equal((await invoke(key,{}))[0],401)
  console.log('MCP pairing, scope, retries, escaped content, stale approval, duplicate review, revocation and private report queue passed')
  }
- session=''
+ session='';refresh=''
  await nav('Settings');await act('reload');assert.match(text(),/Session expired/)
  await act('dismissRenew')
  await act('profile');await submit('profileForm',{profile:'Renewed'})

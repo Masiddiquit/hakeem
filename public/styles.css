@@ -490,3 +490,5 @@ input[type=datetime-local],input[type=date],input[type=time]{min-width:0;max-wid
 .taskLists{display:flex;flex-wrap:wrap;gap:8px;padding:10px 0}
 .taskLists button{border-radius:24px;overflow-wrap:anywhere}
 .page-Tasks .card{overflow-wrap:anywhere}
+label.remember{display:flex;align-items:center;gap:10px;color:var(--ink);cursor:pointer}
+label.remember input[type=checkbox]{width:20px;height:20px;margin:0;accent-color:var(--accent);flex:none}
