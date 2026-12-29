@@ -21,9 +21,7 @@ function hakeemRequest(op, id) {
   return JSON.parse(r.getContentText())
 }
 function hakeemTick() {
-  const now = Utilities.formatDate(new Date(),'America/New_York','HHmm')
-  // Every ten minutes for approved bedtime mail, every minute near 7 for the morning brief.
-  if (Number(now)%10 && (now<'0700'||now>'0709')) return
+  // Check the queue on each one-minute tick. The server schedules the 7 AM Eastern briefing.
   const lock = LockService.getScriptLock()
   if (!lock.tryLock(2000)) return
   try {

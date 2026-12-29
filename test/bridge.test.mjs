@@ -61,8 +61,11 @@ test('Google sender uses the owner only, one trigger, approved mail, no early di
   LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},
   UrlFetchApp:{fetch:(url,opts)=>{
    assert.equal(url,site+'/api/hermes');assert(!opts.followRedirects)
-   const {op}=JSON.parse(opts.payload);requests.push(op)
-   return {getResponseCode:()=>200,getContentText:()=>JSON.stringify(op==='claim'?keys.shift()||{empty:true}:{ok:true})}
+   const {op,reports}=JSON.parse(opts.payload);assert.equal(reports,true);requests.push(op)
+   // The server only makes a morning briefing available from 7 AM Eastern.
+   const early=keys[0]?.id.startsWith('morning-') && clock<'0700'
+   const result=op==='claim' ? (early ? {empty:true} : keys.shift() || {empty:true}) : {ok:true}
+   return {getResponseCode:()=>200,getContentText:()=>JSON.stringify(result)}
   }}
  }
  vm.runInNewContext(code,env)
@@ -70,13 +73,24 @@ test('Google sender uses the owner only, one trigger, approved mail, no early di
  who=owner;env.installHakeem();env.installHakeem()
  assert.equal(triggers.length,1)
  keys.push({id:'morning-'+date,message:'No tasks scheduled today.'})
- env.hakeemTick();assert.equal(sent.length,0)
+ env.hakeemTick();assert.equal(sent.length,0);assert.equal(requests.at(-1),'claim')
  clock='0700';env.hakeemTick();env.hakeemTick()
  assert.deepEqual(sent,[[owner,'Hakeem | Morning briefing | '+date,'No tasks scheduled today.']])
  assert.equal(requests.filter(x=>x==='sent').length,1)
+ clock='1523'
  keys.push({id:'report-11111111-1111-4111-8111-111111111111',message:'Research findings'})
  env.hakeemTick()
  assert.deepEqual(sent.at(-1),[owner,'Hakeem | Requested report','Research findings'])
+ assert.deepEqual(requests.slice(-3),['claim','sent','claim'])
+ // An empty queue costs one request per tick, including outside the morning window.
+ requests.length=0
+ for (let m=0;m<1440;m++){
+  clock=String(Math.floor(m/60)*100+m%60).padStart(4,'0')
+  env.hakeemTick()
+ }
+ assert.equal(requests.length,1440)
+ assert.ok(requests.every(op=>op==='claim'))
+ assert.equal(sent.length,2)
  env.stopHakeem();assert.equal(triggers.length,0)
 })
 test('Named lists stay private until shared and match stable task IDs after reordering',()=>{
