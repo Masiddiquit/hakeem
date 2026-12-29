@@ -1,6 +1,6 @@
 # Connect your private assistant
 
-The website works without either connection. Use your own verified owner account. The sample preview never pairs. Install the [integration migration](../supabase/migrations/20261229011726_private_assistant_bridge.sql) after the base schema. The database holds independent key digests. Only the owner session can issue or revoke each key. Keep credentials and personal instructions out of this repository.
+The website works without either connection. Use your own verified owner account. The sample preview never pairs. Install the [integration migration](../supabase/migrations/20261229011726_private_assistant_bridge.sql) after the base schema. Then apply the [opt-in list migration](../supabase/migrations/20261229013105_opt_in_task_lists.sql) once. The database holds independent key digests. Only the owner session can issue or revoke each key. Keep credentials and personal instructions out of this repository.
 
 ## Hermes Desktop
 
@@ -11,6 +11,12 @@ The website works without either connection. Use your own verified owner account
 5. In Assistant open the service and use **Disconnect** to revoke its key. Remove the server from the local profile too.
 
 The remote HTTP server at /api/hermes supports JSON responses over stateless MCP. It receives no website login. It can propose an activity, task, wake time, bedtime, hold, resume or finish, and read a receipt. It can look up names, IDs, types, states and times from today and six preceding New York waking dates. It has no general task search, private notes, approval, deletion, mailbox, calendar or database access. Data in a chat can reach your model provider. Use nonpersonal references for retries. Draft contents are cleared on decision. Receipt IDs, references and decisions are retained for deduplication. Up to 80 pending drafts and 500 new proposals per rolling 24 hours.
+
+## Optional task lists
+
+Under **Tasks → Add task**, use **List or place** to group tasks. A list stays private by default. Select the list to see open tasks first. **Share with Hermes** allows lookups of the list name and task IDs, titles, due dates and completion status of current and future entries in that list. Task notes stay private. Treat a title as visible to the model provider. **Stop sharing** prevents further lookups. It cannot recall earlier chats. The separate recent activity lookup can still show a task title used as an activity name.
+
+Use shared_tasks without arguments to discover available list names and with the exact listName to check a list. An unavailable list has unknown contents. Use propose with kind task, listName and up to twenty items with name and optional due date. To complete selected tasks, use a separate proposal with completeIds from the displayed list. Only approve after checking every title. The website checks sharing, list membership and current status again. Completing a task leaves its timer alone. Undated errands stay on the list and are excluded from the due and overdue section of the morning email.
 
 ## Private outgoing reports
 

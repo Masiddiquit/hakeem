@@ -487,3 +487,6 @@ input[type=datetime-local],input[type=date],input[type=time]{min-width:0;max-wid
 .page-Assistant .listrow .grow{overflow-wrap:anywhere;min-width:0}
 .page-Assistant .card>p{overflow-wrap:anywhere}
 @media print{#pairValue{display:none!important}}
+.taskLists{display:flex;flex-wrap:wrap;gap:8px;padding:10px 0}
+.taskLists button{border-radius:24px;overflow-wrap:anywhere}
+.page-Tasks .card{overflow-wrap:anywhere}

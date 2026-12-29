@@ -88,6 +88,7 @@ function login(){
 }
 async function save(id, body, quiet=false) {
     if(id==='tasks' && Array.isArray(body))body={...settingsBody(),tasks:body}
+    if(id==='tasks'&&body.sharedTaskLists)body={...body,sharedTaskLists:body.sharedTaskLists.filter(list=>body.tasks.some(t=>t.listName===list))}
     const revision = records.get(id)?.revision || 0;
     const row = preview ? { id, body, revision: revision + 1 } : await api('POST', { id, body, revision });
     records.set(id, {id:row.id,body:row.body,revision:row.revision});
@@ -254,11 +255,22 @@ function report(){
  const tomorrow=tasks().filter(t=>!t.done&&t.due===nextDate(date)).map(t=>esc(t.name)).join(' · ')
  return `<div class="recap"><div class="no-print"><h1>Your evening<br>recap</h1><p>${preview?'Design sample. No email will be sent.':'Review your waking day and download a copy.'}</p>${reportButtons(false)}${!preview&&d.sleep?btn('previewMail','Review bedtime email','link'):''}${btn('choose','Change day','link')}</div><section class="card email"><div class="flex">${brand}<small>${dateLabel(date).toUpperCase()}</small></div><div class="emailhero"><h2>Your day in review</h2>${d.status} · ${d.wake?clock(d.wake)+' to '+(d.sleep?timed(d.sleep):'open (partial)')+'   •   '+fmt(awake)+' awake':'Awaiting wake time'}</div>${bar}${totalCards(d)}<small>${helper(d)}</small><h2>Your timeline</h2>${lines}<h3>Tomorrow</h3><p>${tomorrow||'No planned tasks'}</p>${btn('nav|Timeline','Open my day in Hakeem','link')}</section></div>`
 }
+const taskLists=()=>[...new Set(tasks().map(t=>t.listName).filter(Boolean))]
+let taskFilter=''
 function tasksPage(){
- const list=tasks().map(r=>[r.name,r.done?'Completed':r.due?pretty(r.due):'No due date',r.done?'Done':r.due===nextDate(today())?'Tomorrow':'Open',r.done?'circle-check':/call/i.test(r.name)?'phone':/assign/i.test(r.name)?'graduation-cap':'package',r.done?-1:0,'taskDetail|'+r.id])
- const due=tasks().filter(r=>!r.done&&r.due&&r.due<=today()).sort((a,b)=>a.due.localeCompare(b.due))
- const brief=card(top('Today & overdue',btn('newTask','+ Add task','link'))+(due.map(t=>actionRow(t.name,t.due<today()?'Overdue · '+pretty(t.due):'Today',t.notes?'View notes':'Review','calendar',t.due<today()?3:0,'taskDetail|'+t.id)).join('')||'<p>No tasks scheduled today.</p>')+'<small>Saved tasks only · '+pretty(today())+' · Eastern time</small>')
- return brief+divider(list.length?group('All tasks',list):card(emptyView('No tasks yet','Add a task with an optional due date.','newTask')),group('Personal tools',[
+ const names=taskLists()
+ if(!names.includes(taskFilter))taskFilter=''
+ const subset=tasks().filter(t=>!taskFilter||t.listName===taskFilter)
+ const count=subset.filter(t=>!t.done).length
+ const shared=sharedNames().includes(taskFilter)
+ const title=taskFilter?esc(taskFilter):'All tasks'
+ const choices=names.length?card(top('Task lists',btn('newTask','+ Add task','link'))+
+   '<div class="taskLists">'+['',...names].map((n,i)=>btn('filterTasks|'+i,n?esc(n):'All tasks',taskFilter===n?'main':'')).join('')+'</div>'+
+   (taskFilter?'<div class="flex"><p>'+count+' left · '+(subset.length-count)+' done · '+(shared?'Shared with Hermes':'Private')+'</p>'+btn('taskAccess',shared?'Stop sharing':'Share with Hermes','link')+'</div>':'<small>Choose a list to see what remains or manage sharing.</small>')):''
+ const list=subset.slice().sort((a,b)=>Number(a.done)-Number(b.done)).map(r=>[r.name,(r.listName&&!taskFilter?r.listName+' · ':'')+(r.done?'Completed':r.due?pretty(r.due):'No due date'),r.done?'Done':r.due===nextDate(today())?'Tomorrow':'Open',r.done?'circle-check':/call/i.test(r.name)?'phone':/assign/i.test(r.name)?'graduation-cap':'package',r.done?-1:0,'taskDetail|'+r.id])
+ const due=subset.filter(r=>!r.done&&r.due&&r.due<=today()).sort((a,b)=>a.due.localeCompare(b.due))
+ const brief=card(top('Today & overdue',choices?'':btn('newTask','+ Add task','link'))+(due.map(t=>actionRow(t.name,t.due<today()?'Overdue · '+pretty(t.due):'Today',t.notes?'View notes':'Review','calendar',t.due<today()?3:0,'taskDetail|'+t.id)).join('')||'<p>No tasks scheduled today.</p>')+'<small>Saved tasks only · '+pretty(today())+' · Eastern time</small>')
+ return choices+brief+divider(list.length?group(title,list):card(emptyView('No tasks yet','Add a task with an optional due date.','newTask')),group('Personal tools',[
  ['Calendar','Meetings and classes','Details','calendar',1,'connections'],['Expenses','Find receipts in your notes','Search','wallet',2,'findNotes|receipt'],['Daily activities','Prayer, health and exercise','Open','heart',3,'nav|Timeline'],['Search activity notes','Find names and descriptions','Search','files',0,'findNotes|']]))+note('Adding a due date leaves the activity timeline unchanged. Open a task and select Start timer when you begin. Finish the timer and mark the commitment complete separately.')
 }
 function settings(){
@@ -290,7 +302,7 @@ function liveAssistant(){
  })
  const feed=card(top('Waiting for review',btn('syncAgent','Refresh','link'))+
    (rows.length?rows.map(row=>actionRow(...row)).join(''):'<p>'+(integration?'No pending drafts.':'Refresh to load drafts.')+'</p>')+
-   '<small>Only approved drafts change your records. Each decision applies to one item.</small>')
+   '<small>Only approved drafts change your records. Review every item in a checklist before approving the group.</small>')
  const setup=group('Private connections',[
    ['Hermes',statusLabel('hermes'),'Set up','monitor',0,'linkService|hermes'],
    ['Personal email',statusLabel('mail'),'Set up','mail',1,'linkService|mail'],
@@ -306,7 +318,7 @@ async function servicePanel(k){
  const link=integration.links[k]
  openModal(serviceName(k),'<p>'+esc(statusLabel(k))+'</p>'+
    (mail?'<p>Send only to <b>'+esc(integration.email)+'</b>. A private Google script checks for approved recaps about every ten minutes. It requests your morning briefing at 7 AM Eastern, with retries until noon. Timing can vary.</p><p>The briefing includes due and overdue task titles and yesterday’s totals. No inbox or calendar access.</p>'+btn('mailScript','Get Google script','link'):
-     '<p>Hermes can read the last seven waking dates, including activity names, types and times. It can submit drafts and check receipts. It cannot approve, edit or delete saved records, access notes or send mail.</p><p>Information used in chat may reach your chosen AI provider. Only connect a private agent.</p>')+
+     '<p>Hermes can read the last seven waking dates, including activity names, types and times. Task lookups include only lists you share in Tasks. It can submit drafts and check receipts. It cannot approve, edit or delete saved records, access notes or send mail.</p><p>Information used in chat may reach your chosen AI provider. Only connect a private agent.</p>')+
    '<p>'+(link?'Replacing this key stops the current connection.':'A private key will appear once. Never paste it into a chat.')+'</p><div class="actions">'+btn('makeKey|'+k,link?'Replace key':'Create private key','main')+(link?btn('stopKey|'+k,'Disconnect','bad'):'')+'</div>')
 }
 async function mailScript(){
@@ -657,7 +669,7 @@ async function action(value) {
           const t=tasks().find(x=>x.id===a)
           const active=days().flatMap(y=>y.items.filter(r=>running(r)&&r.taskId===t.id).map(r=>({r,y})))
           const start=active.length?btn('day|'+active[0].y.date,'View running timer'):t.done?'':btn('startTask|'+t.id,'Start timer')
-          openModal('Review task','<p>'+esc(t.name)+'</p><small>'+esc(t.due||'No due date')+'</small><p>'+esc(t.notes)+'</p>'+(active.length?'<p>This task has a running timer. Completing or removing the task leaves the timer running.</p>':'')+'<div class="actions">'+start+btn('editTask|'+t.id,'Edit task')+btn('toggle|'+t.id,t.done?'Reopen':'Complete','main')+btn('removeTask|'+t.id,'Remove','bad')+'</div>');break
+          openModal('Review task','<p>'+esc(t.name)+'</p><small>'+esc(t.listName?t.listName+' · ':'')+esc(t.due||'No due date')+'</small><p>'+esc(t.notes)+'</p>'+(active.length?'<p>This task has a running timer. Completing or removing the task leaves the timer running.</p>':'')+'<div class="actions">'+start+btn('editTask|'+t.id,'Edit task')+btn('toggle|'+t.id,t.done?'Reopen':'Complete','main')+btn('removeTask|'+t.id,'Remove','bad')+'</div>');break
         }
         case 'batch':batchReview();break
         case 'selectDrafts':voiceDrafts.forEach(r=>r.selected=true);batchReview();break
@@ -744,10 +756,20 @@ async function action(value) {
             appearance();
             render();
             break;
+        case 'filterTasks':taskFilter=taskLists()[Number(a)-1]||'';render();break
+        case 'taskAccess':{
+            if(!taskLists().includes(taskFilter))throw Error('Select a named list first.')
+            const visible=sharedNames(),shared=visible.includes(taskFilter)
+            const sharedTaskLists=shared?visible.filter(n=>n!==taskFilter):[...visible,taskFilter]
+            review(shared?'Stop sharing this list?':'Share with Hermes?',{...settingsBody(),sharedTaskLists},
+              taskFilter+' · '+(shared?'Future lookups will stop. Copies in past chats may remain.':'Allow Hermes and its model provider to see the list name, task titles, due dates, completion status and task IDs for current and future entries on this list. Task notes stay private. Any saved changes still require your approval.'),'tasks')
+            break
+        }
         case 'newTask':case 'editTask':{
             const t=k==='editTask'?tasks().find(t=>t.id===a):null
             openModal(t?'Edit task':'Personal task','<form id="task" class="stack">'+
               (t?field('taskId','',t.id,'hidden'):'')+field('name','Name',t?.name,'text','required maxlength="200"')+
+              field('listName','List or place (optional)',t?t.listName:taskFilter,'text','list="savedLists" maxlength="80" placeholder="Home, next visit or meeting"')+'<datalist id="savedLists">'+taskLists().map(n=>'<option value="'+esc(n)+'"></option>').join('')+'</datalist>'+
               field('due','Due date',t?.due,'date')+'<label>Notes<textarea name="notes" maxlength="3000">'+esc(t?.notes)+'</textarea></label>'+submit('Review')+'</form>')
             break
         }
@@ -763,7 +785,7 @@ async function action(value) {
             break;
         case 'logout': {modal.close();rangeDraft=[];savedEditor=null;date=today();view='Today';
             const done = api('POST', { logout: true });
-            token = '';integration=null;reviewing=null;
+            token = '';integration=null;reviewing=null;taskFilter='';
             displayName='Owner';annual=false;document.body.classList.remove('phoneMode');
             records.clear();
             pending = null;
@@ -873,11 +895,12 @@ async function submitForm(form) {
         case 'task':{
             const {taskId,...fields}=values
             fields.name=fields.name.trim()
+            fields.listName=fields.listName.trim()
             if(fields.due)minute(fields.due+'T12:00')
             if (!fields.name)
                 throw Error('Enter a task name.');
             const updated=taskId?tasks().map(t=>t.id===taskId?{...t,...fields}:t):[...tasks(),{...fields,done:false,id:newId()}]
-            review('Review task',updated,fields.name+' · '+(fields.due||'No deadline')+' · '+fields.notes,'tasks')
+            review('Review task',updated,(fields.listName?fields.listName+(sharedNames().includes(fields.listName)?' · Shared with Hermes':' · Private')+'\n':'')+fields.name+' · '+(fields.due||'No deadline')+' · '+fields.notes,'tasks')
             break
         }
         default:throw Error('Could not identify this form. Your changes have not been saved.')
@@ -949,7 +972,8 @@ const lists=()=>records.get('tasks')?.body?.lists||[]
 const getDay=s=>resolveDay(records.get(s)?.body||empty(s),lists())
 const typeName=r=>r.typeLabel||r.type
 const stateName=r=>r.statusLabel||stateOf(r)
-const settingsBody=()=>({tasks:tasks(),lists:lists(),profile:records.get('tasks')?.body?.profile||''})
+const sharedNames=()=>records.get('tasks')?.body?.sharedTaskLists||[]
+const settingsBody=()=>({tasks:tasks(),sharedTaskLists:sharedNames(),lists:lists(),profile:records.get('tasks')?.body?.profile||''})
 const custom=(kind,key)=>lists().find(x=>x.kind===kind&&x.id===key)
 const lookupCategory=key=>lists().find(x=>x.kind==='category'&&x.label.toLowerCase()===key.toLowerCase())
 const baseState=value=>custom('status',value)?.base||value

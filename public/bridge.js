@@ -9,9 +9,24 @@ export function cleanDraft(input){
   if([name,start,end,due,notes,category,target].some(x=>typeof x!=='string')||notes.length>1500||name.length>160||category.length>80)
     throw Error('Check text fields and lengths.')
   if(kind==='task'){
+    const {listName='',items,completeIds}=input
+    if(typeof listName!=='string'||listName.length>80||listName.trim()!==listName)throw Error('Check the list name.')
+    if(items!==undefined||completeIds!==undefined){
+      const batch=items??completeIds
+      if(!listName||name||notes||due||!Array.isArray(batch)||!batch.length||batch.length>20||(items!==undefined&&completeIds!==undefined))
+        throw Error('Use a named list with either 1–20 new items or completion IDs.')
+      if(completeIds){
+        if(!completeIds.every(usableId)||new Set(completeIds).size!==completeIds.length)throw Error('Choose distinct task IDs.')
+        return {kind,listName,completeIds}
+      }
+      return {kind,listName,items:items.map(t=>{
+        const {name,due}=cleanDraft({kind:'task',name:t?.name,due:t?.due})
+        return {name,due}
+      })}
+    }
     if(!name.trim())throw Error('Enter a task name.')
     if(due)minute(due+'T12:00')
-    return {kind,name:name.trim(),due,notes}
+    return {kind,name:name.trim(),due,notes,listName}
   }
   if(typeof date!=='string')throw Error('Specify the wake date.')
   minute(date+'T12:00')
@@ -34,7 +49,9 @@ export function timeSummary(d,now){
   return [...buckets,'Awake'].map((s,i)=>s+' '+fmt([...values,awake][i])).join(' · ')+(d.sleep?'':' (partial)')
 }
 export function describeDraft(x){
-  if(x.kind==='task')return x.name+' · '+(x.due?'Due '+x.due:'No due date')
+  if(x.kind==='task'&&x.items)return x.listName+' · Add '+x.items.length+' tasks'
+  if(x.kind==='task'&&x.completeIds)return x.listName+' · Mark '+x.completeIds.length+' done'
+  if(x.kind==='task')return (x.listName?x.listName+' · ':'')+x.name+' · '+(x.due?'Due '+x.due:'No due date')
   if(x.kind==='activity')return x.name+' · '+x.type+' / '+x.category+' · '+x.state+' · '+(x.start||'Untimed')+(x.end?' to '+x.end:'')
   return x.kind+' · '+(x.start||x.end)
 }
@@ -43,8 +60,23 @@ export function proposal(raw,id,dayData,settings,now){
   const line=describeDraft(x)+(x.notes?'\n'+x.notes:'')
   const sameName=r=>r.name.trim().toLowerCase()===x.name?.toLowerCase()
   if(kind==='task'){
-    if(settings.tasks.some(t=>sameName(t)&&t.due===x.due&&!t.done))throw Error('An open task already matches. Check Tasks first.')
-    return {target:'tasks',body:{...settings,tasks:[...settings.tasks,{...fields,id,done:false}]},line}
+    const shared=settings.sharedTaskLists?.includes(x.listName)
+    const privacy=shared?'Shared list · Hermes can read titles, due dates and completion status.':'Private list · hidden from Hermes lookups.'
+    const list=settings.tasks.slice()
+    if(x.completeIds){
+      const selected=x.completeIds.map(key=>list.find(t=>t.id===key&&t.listName===x.listName))
+      if(!shared||selected.some(t=>!t||t.done))throw Error('Refresh the shared list. One or more tasks are missing, private or already done.')
+      const updated=list.map(t=>selected.includes(t)?{...t,done:true,completedOn:stamp(now).slice(0,10)}:t)
+      return {target:'tasks',body:{...settings,tasks:updated},line:line+'\n'+selected.map(t=>'✓ '+t.name+(t.due?' · '+t.due:'')).join('\n')+'\nOther tasks and timers stay unchanged.'}
+    }
+    const adds=x.items||[{name:x.name,due:x.due}]
+    for(const [i,t] of adds.entries()){
+      if(list.some(r=>r.name.trim().toLowerCase()===t.name.toLowerCase()&&r.due===t.due&&(r.listName||'')===x.listName&&!r.done))
+        throw Error('An open task already matches. Check Tasks first.')
+      list.push({...t,listName:x.listName,id:x.items?id+'-'+i:id,notes:x.notes||'',done:false})
+    }
+    const detail=x.items?adds.map((t,i)=>(i+1)+'. '+t.name+' · '+(t.due||'No due date')).join('\n')+'\n':''
+    return {target:'tasks',body:{...settings,tasks:list},line:line+'\n'+detail+privacy}
   }
   let d={...dayData,items:dayData.items.map(r=>({...r}))},extra=''
   if(date!==d.date)throw Error('Review the correct wake date.')

@@ -19,6 +19,7 @@ await db.exec(`create role anon;create role authenticated;create schema auth;
 await db.exec(read('supabase/migrations/001_private.sql'))
 // Lock the database fixture to a morning in Eastern time for both services.
 await db.exec(read('supabase/migrations/20261229011726_private_assistant_bridge.sql').replace("now() at time zone 'America/New_York'","timestamp '2026-12-28 07:00:00'"))
+await db.exec(read('supabase/migrations/20261229013105_opt_in_task_lists.sql'))
 await db.exec(`insert into hakeem_owner values(true,'${uid}');
  set role authenticated; set app.test='${uid}';`)
 const origin='https://example.invalid'
@@ -36,13 +37,13 @@ globalThis.fetch=async(url,opts)=>{
    session=crypto.randomUUID()
    return reply({user:{id:uid},access_token:session})
  }
- if(path==='/rest/v1/rpc/hakeem_bridge'){
+ if(path==='/rest/v1/rpc/hakeem_bridge'||path==='/rest/v1/rpc/hakeem_shared_tasks'){
    const key=opts.headers['x-hakeem-key']
    if(!key&&(!session||opts.headers.Authorization!=='Bearer '+session))return reply({},401)
    if(key)await db.exec("reset role;set role anon;set app.test=''")
    try{
      await db.query("select set_config('request.headers',$1,false)",[JSON.stringify({'x-hakeem-key':key})])
-     const row=await db.query("select public.hakeem_bridge($1,$2::jsonb) as val",[x.op,JSON.stringify(x.p)])
+     const row=path.endsWith('shared_tasks')?await db.query('select public.hakeem_shared_tasks($1) as val',[x.list_name]):await db.query("select public.hakeem_bridge($1,$2::jsonb) as val",[x.op,JSON.stringify(x.p)])
      return reply(row.rows[0].val)
    }catch(e){console.log(e.message,e.where);throw e}
    finally{if(key)await db.exec(`reset role;set role authenticated;set app.test='${uid}'`)}
@@ -419,7 +420,7 @@ try{
  await act('syncAgent')
  assert.equal((await invoke('hk_'+'0'.repeat(64),{}))[0],401)
  assert.equal((await invoke(key,{jsonrpc:'2.0',id:2,method:'initialize'}))[1].result.serverInfo.name,'hakeem')
- assert.equal((await invoke(key,{jsonrpc:'2.0',id:3,method:'tools/list'}))[1].result.tools.length,4)
+ assert.equal((await invoke(key,{jsonrpc:'2.0',id:3,method:'tools/list'}))[1].result.tools.length,5)
  assert.equal((await tool(key,'connection_check')).connected,true)
  const before=await dbDay()
  const req={ref:'message-0001',kind:'task',name:'<test & proof>',due:date}
@@ -444,6 +445,31 @@ try{
  await act('syncAgent');await act('inspectDraft|'+dup.id);assert.match(text(),/already matches/)
  await act('discardDraft|'+dup.id);await act('rejectDraft|'+dup.id)
  assert.equal((await tool(key,'receipt',{id:dup.id})).state,'discarded')
+ const listName='Test <list>'
+ const shared=async()=>tool(key,'shared_tasks',{listName})
+ const checklist=await tool(key,'propose',{ref:'home-1',kind:'task',listName,items:['Book','Pen','Paper','Map','Bag'].map(name=>({name}))})
+ const accept=async id=>{await act('syncAgent');await act('inspectDraft|'+id);await act('approveDraft|'+id)}
+ await accept(checklist.id)
+ assert.equal((await shared()).unavailable,true)
+ assert.deepEqual((await tool(key,'shared_tasks')).sharedLists,[])
+ await nav('Tasks');await act('filterTasks|1')
+ assert.match(text(),/5 left · 0 done/)
+ await act('taskAccess');await act('cancel')
+ assert.equal((await shared()).unavailable,true)
+ await act('taskAccess');await approve()
+ assert.deepEqual((await tool(key,'shared_tasks')).sharedLists,[listName])
+ const rows=(await shared()).tasks
+ assert.equal(rows.length,5)
+ assert.deepEqual(Object.keys(rows[0]).sort(),['done','due','id','name'])
+ const done=await tool(key,'propose',{ref:'home-2',kind:'task',listName,completeIds:[rows[1].id,rows[2].id]})
+ assert(!(await shared()).tasks.some(t=>t.done))
+ await nav('Assistant');await accept(done.id)
+ assert.deepEqual((await shared()).tasks.filter(t=>!t.done).map(t=>t.name),['Book','Map','Bag'])
+ await nav('Tasks');assert.match(text(),/3 left · 2 done/)
+ await act('taskAccess');await approve()
+ assert.equal((await shared()).unavailable,true)
+ await nav('Assistant')
+ console.log('Five-item list, explicit sharing, two selected completions, three remaining, revocation passed.')
  const recent=await tool(key,'recent_day',{date})
  assert(!JSON.stringify(recent).includes('Customer <A>'));assert(recent.items.length)
  await act('linkService|mail');await act('makeKey|mail')

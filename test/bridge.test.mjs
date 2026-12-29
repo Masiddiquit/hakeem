@@ -76,3 +76,22 @@ test('Google sender uses the owner only, one trigger, approved mail, no early di
  assert.equal(requests.filter(x=>x==='sent').length,1)
  env.stopHakeem();assert.equal(triggers.length,0)
 })
+test('Named lists stay private until shared and match stable task IDs after reordering',()=>{
+ const listName='Home',kind='task',now=minute(at('18:00'))
+ const make=(x,s={tasks:[]})=>proposal({kind,listName,...x},'group',null,s,now)
+ const {body,line}=make({items:[{name:'A'},{name:'B',due:date},{name:'C'}]})
+ assert.match(line,/Private list/)
+ const x={completeIds:['group-1','group-2']}
+ assert.throws(()=>make(x,body))
+ const original=body.tasks
+ const shared={tasks:[original[2],original[0],original[1]],sharedTaskLists:[listName]}
+ const updated=make(x,shared).body
+ assert.deepEqual(updated.tasks.filter(t=>!t.done).map(t=>t.name),['A'])
+ assert.deepEqual(updated.tasks.find(t=>t.name==='B').due,date)
+ assert(original.every(t=>!t.done))
+ assert.throws(()=>make(x,updated))
+ assert.throws(()=>make(x,{...shared,sharedTaskLists:[]}))
+ assert.throws(()=>make(x,{...shared,tasks:shared.tasks.slice(1)}))
+ assert.throws(()=>make(x,{...shared,tasks:shared.tasks.map(t=>t.name==='C'?{...t,listName:'Other'}:t)}))
+ for(const invalid of [{completeIds:[]},{completeIds:['group-1','group-1']},{items:[{name:'A'}],...x},{items:[{name:'A'},{name:' a '}]},{items:[{name:'B',due:'2027-02-29'}]}])assert.throws(()=>make(invalid,shared))
+})
