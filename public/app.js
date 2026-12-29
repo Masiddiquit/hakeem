@@ -1,3 +1,4 @@
+import {cleanDraft,proposal,describeDraft,bedtimeText} from './bridge.js'
 import {overnight,away} from './time.js';
 import {shiftMonth,datesIn,windows,statusRange,weekday,summarize,combine,countTitles,hourTitles,checkLists,defaults,resolveDay} from './ledger.js';
 import {icons} from './icons.js';
@@ -89,7 +90,7 @@ async function save(id, body, quiet=false) {
     if(id==='tasks' && Array.isArray(body))body={...settingsBody(),tasks:body}
     const revision = records.get(id)?.revision || 0;
     const row = preview ? { id, body, revision: revision + 1 } : await api('POST', { id, body, revision });
-    records.set(id, row);
+    records.set(id, {id:row.id,body:row.body,revision:row.revision});
     if(id==='tasks' && body.profile)displayName=body.profile
     if(quiet)return
     modal.close();
@@ -137,9 +138,8 @@ function exportCSV(matches) {
     download('Hakeem-' + (matches ? 'history' : date) + '.csv', csv(rows), 'text/csv;charset=utf-8');
 }
 function connections() {
-    return card(top('Connection status') + '<p>Only the tracker and tasks are enabled in this release.</p>' + [
-        ['Hermes', 'Future voice and chat drafts will need approval before saving.'],
-        ['Personal Gmail', 'Inbox summaries require read permission. Sending a recap is a separate permission.'],
+    return card(top('Connection status') + '<p>Open Assistant to manage private drafts and outgoing reports.</p>' + [
+        ['Personal Gmail', 'Reading your inbox needs separate permission from sending reports.'],
         ['University email', 'Your school may require approval from its IT administrator.'],
         ['Calendar', 'Planned events and actual activity records stay separate.']
     ].map(([name, info]) => '<div class="row"><div><b>' + name + '</b><p>' + info + '</p></div><small>Not connected</small></div>').join(''));
@@ -252,7 +252,7 @@ function report(){
  const timed=s=>s?clock(s)+(s.slice(0,10)===date?'':' · '+s.slice(0,10)):'—'
  const lines=sorted(d).map(r=>`<div class="emailrow"><span>${timed(r.start)}<small>${r.end?timed(r.end):""}</small></span><strong>${dot(kindIndex(r))}${esc(r.name)}<small>${esc(stateName(r))} · ${esc(r.category||r.type)}${r.notes?'<br>'+esc(r.notes):''}</small></strong><span>${esc(typeName(r))}</span><b>${lengthLabel(r,d)}</b></div>`).join('')
  const tomorrow=tasks().filter(t=>!t.done&&t.due===nextDate(date)).map(t=>esc(t.name)).join(' · ')
- return `<div class="recap"><div class="no-print"><h1>Your evening<br>recap</h1><p>${preview?'Design sample. No email will be sent.':'Review your waking day and download a copy. Email is not connected.'}</p>${reportButtons(false)}${btn('choose','Change day','link')}</div><section class="card email"><div class="flex">${brand}<small>${dateLabel(date).toUpperCase()}</small></div><div class="emailhero"><h2>Your day in review</h2>${d.status} · ${d.wake?clock(d.wake)+' to '+(d.sleep?timed(d.sleep):'open (partial)')+'   •   '+fmt(awake)+' awake':'Awaiting wake time'}</div>${bar}${totalCards(d)}<small>${helper(d)}</small><h2>Your timeline</h2>${lines}<h3>Tomorrow</h3><p>${tomorrow||'No planned tasks'}</p>${btn('nav|Timeline','Open my day in Hakeem','link')}</section></div>`
+ return `<div class="recap"><div class="no-print"><h1>Your evening<br>recap</h1><p>${preview?'Design sample. No email will be sent.':'Review your waking day and download a copy.'}</p>${reportButtons(false)}${!preview&&d.sleep?btn('previewMail','Review bedtime email','link'):''}${btn('choose','Change day','link')}</div><section class="card email"><div class="flex">${brand}<small>${dateLabel(date).toUpperCase()}</small></div><div class="emailhero"><h2>Your day in review</h2>${d.status} · ${d.wake?clock(d.wake)+' to '+(d.sleep?timed(d.sleep):'open (partial)')+'   •   '+fmt(awake)+' awake':'Awaiting wake time'}</div>${bar}${totalCards(d)}<small>${helper(d)}</small><h2>Your timeline</h2>${lines}<h3>Tomorrow</h3><p>${tomorrow||'No planned tasks'}</p>${btn('nav|Timeline','Open my day in Hakeem','link')}</section></div>`
 }
 function tasksPage(){
  const list=tasks().map(r=>[r.name,r.done?'Completed':r.due?pretty(r.due):'No due date',r.done?'Done':r.due===nextDate(today())?'Tomorrow':'Open',r.done?'circle-check':/call/i.test(r.name)?'phone':/assign/i.test(r.name)?'graduation-cap':'package',r.done?-1:0,'taskDetail|'+r.id])
@@ -264,10 +264,115 @@ function tasksPage(){
 function settings(){
  const pictures=['System','Light','Dark'].map(x=>`<button data-act="theme|${x}" class="skin ${theme===x?'chosen':''}"><i class="${x}"></i><span>${x}${ic(theme===x?'circle-check':'circle')}</span></button>`).join('')
  return listPanel()+card('<h2>Appearance</h2><div class="skins">'+pictures+'</div>')+divider(group('Connections',[
- ['Personal Gmail','Daily recap and inbox','Details','mail',0,'connections'],['University email','School authorization required','Details','graduation-cap',1,'connections'],['Hermes','Not linked to this tracker','Details','monitor',2,'connections'],['Daily report','View or download a recap. Email is offline.','Open','moon',0,'nav|Reports']]),group('Your data',[...(preview?[]:[['Refresh records','Check for changes from another device','Refresh','history',0,'reload']]),
+ ['Personal Gmail','7 AM briefing & approved recaps','Set up','mail',0,preview?'connections':'linkService|mail'],['University email','School authorization required','Details','graduation-cap',1,'connections'],['Hermes',preview?'Sample only':statusLabel('hermes'),'Set up','monitor',2,preview?'connections':'linkService|hermes'],['Daily report','Review and download your recap.','Open','moon',0,'nav|Reports']]),group('Your data',[...(preview?[]:[['Refresh records','Check for changes from another device','Refresh','history',0,'reload']]),
  ['Private profile','Only you can view your timeline','Account','user',0,'profile'],['Memory & history','View tracking rules and history','View','brain',1,'nav|Memory'],['Data portability','Download a personal backup','Export','download',2,'backup'],[preview?'Reset preview':'Sign out',preview?'Clear the temporary workspace':'Close this session',preview?'Reset':'Sign out','log-out',3,preview?'reset':'logout']]))
 }
+let integration=null,reviewing=null
+const bridgeCall=(bridge,args={})=>api('POST',{bridge,...args})
+const rev=id=>records.get(id)?.revision||0
+const serviceName=k=>k==='mail'?'Personal email':'Hermes'
+const statusLabel=k=>{
+ const link=integration?.links[k]
+ if(!integration)return 'Check connection'
+ if(!link)return 'Not connected'
+ return link.seen?'Last contact · '+local(Date.parse(link.seen)).replace('T',' ')+' ET':'Key created · awaiting first contact'
+}
+async function loadAssistant(){
+ integration=null
+ await load()
+ integration=await bridgeCall('list')
+}
+function liveAssistant(){
+ const list=integration?.drafts||[]
+ const rows=list.map(({draft,id})=>{
+   try{const x=cleanDraft(draft);return [x.name||x.kind,describeDraft(x),'Review','list-checks',0,'inspectDraft|'+id]}
+   catch{return ['Unreadable draft','Request a corrected draft','Discard','list-checks',3,'discardDraft|'+id]}
+ })
+ const feed=card(top('Waiting for review',btn('syncAgent','Refresh','link'))+
+   (rows.length?rows.map(row=>actionRow(...row)).join(''):'<p>'+(integration?'No pending drafts.':'Refresh to load drafts.')+'</p>')+
+   '<small>Only approved drafts change your records. Each decision applies to one item.</small>')
+ const setup=group('Private connections',[
+   ['Hermes',statusLabel('hermes'),'Set up','monitor',0,'linkService|hermes'],
+   ['Personal email',statusLabel('mail'),'Set up','mail',1,'linkService|mail'],
+   ['Bedtime recap','Choose a closed day, then review the email.','Reports','moon',2,'nav|Reports']
+ ])
+ const history=(integration?.mail||[]).map(m=>'<p><b>'+esc(m.id)+'</b><br>'+esc(({submitted:'Submitted to Google',queued:'Waiting for sender',claimed:'Delivery unverified · check Sent'})[m.state])+' · '+esc(local(Date.parse(m.changed)).replace('T',' '))+' ET</p>').join('')
+ return divider(feed,setup)+card(top('Report history')+(history||'<p>No messages queued yet.</p>')+'<small>Morning briefing at 7 AM Eastern after setup. Bedtime email needs approval for each waking day.</small>')+
+ note('Use a private Hermes chat. Try “I travelled from 8 AM to 4 PM and worked from 9 AM to noon.” Review both drafts here. The trip keeps all eight hours.')
+}
+async function servicePanel(k){
+ integration=await bridgeCall('list')
+ const mail=k==='mail'
+ const link=integration.links[k]
+ openModal(serviceName(k),'<p>'+esc(statusLabel(k))+'</p>'+
+   (mail?'<p>Send only to <b>'+esc(integration.email)+'</b>. A private Google script checks for approved recaps about every ten minutes. It requests your morning briefing at 7 AM Eastern, with retries until noon. Timing can vary.</p><p>The briefing includes due and overdue task titles and yesterday’s totals. No inbox or calendar access.</p>'+btn('mailScript','Get Google script','link'):
+     '<p>Hermes can read the last seven waking dates, including activity names, types and times. It can submit drafts and check receipts. It cannot approve, edit or delete saved records, access notes or send mail.</p><p>Information used in chat may reach your chosen AI provider. Only connect a private agent.</p>')+
+   '<p>'+(link?'Replacing this key stops the current connection.':'A private key will appear once. Never paste it into a chat.')+'</p><div class="actions">'+btn('makeKey|'+k,link?'Replace key':'Create private key','main')+(link?btn('stopKey|'+k,'Disconnect','bad'):'')+'</div>')
+}
+async function mailScript(){
+ const r=await fetch('/mail-setup.txt',{cache:'no-store'})
+ if(!r.ok)throw Error('Unable to load the Google script.')
+ const source=(await r.text()).replace('__HAKEEM_SITE__',()=>JSON.stringify(location.origin)).replace('__HAKEEM_EMAIL__',()=>JSON.stringify(integration.email))
+ openModal('Google Apps Script','<p>Open <a href="https://script.google.com/home" target="_blank" rel="noopener noreferrer">Google Apps Script</a> as '+esc(integration.email)+'. In a new private project replace the editor contents with this script.</p><textarea id="pairValue" aria-label="Google script" readonly>'+esc(source)+'</textarea>'+btn('copySetup','Copy script','main')+'<p>In Project Settings add the script property <b>HAKEEM_MAIL_KEY</b> using your private email key. Save and run <b>installHakeem</b> once. Review Google’s permissions. Check Triggers for <b>hakeemTick</b>.</p>'+btn('linkService|mail','Back to email setup','link'))
+}
+async function makeKey(k){
+ const {secret,email}=await bridgeCall('pair',{service:k})
+ const mail=k==='mail'
+ const config='mcp_servers:\n  hakeem:\n    url: "'+location.origin+'/api/hermes"\n    headers:\n      Authorization: "Bearer '+secret+'"'
+ openModal(serviceName(k)+' · private setup','<p>Shown once. Keep this private. Disconnect or replace it here if exposed.</p>'+
+   (mail?'<p>Use this value for <b>HAKEEM_MAIL_KEY</b> in your private Google Apps Script project for '+esc(email)+'. Save it there before moving on.</p>':
+    '<p>In Hermes add this remote HTTP server in your private MCP configuration. If config.yaml already has mcp_servers, merge only the hakeem block. Keep your other servers.</p>')+
+   '<textarea aria-label="Private setup" readonly id="pairValue" autocomplete="off">'+esc(mail?secret:config)+'</textarea><div class="actions">'+btn('copySetup','Copy privately','main')+
+   (mail?btn('mailScript','Get Google script'):btn('syncAgent','Check connection'))+'</div>'+
+   (mail?'':'<p>Restart Hermes, open a new chat and ask it to run only the Hakeem connection_check tool. Refresh Assistant to verify contact.</p>'))
+ integration.links[k]={seen:null}
+ render()
+}
+modal.addEventListener('close',()=>{if(!modal.open&&$('#pairValue'))modal.innerHTML=''})
+async function inspectDraft(id){
+ await loadAssistant()
+ render()
+ const entry=integration.drafts.find(r=>r.id===id)
+ if(!entry)throw Error('This draft is no longer pending.')
+ const {draft}=entry
+ try{
+    if(draft.kind==='wake'&&days().some(d=>d.date<draft.date&&d.items.some(running)))throw Error('An older timer is still running. Finish it before approving a new wake time.')
+    const plan=proposal(draft,id,getDay(draft.date||date),settingsBody(),nowMin())
+    reviewing={id,target:plan.target,body:plan.body,revision:rev(plan.target),settingsRevision:rev('tasks')}
+    openModal('Review Hermes draft','<p class="draftText">'+esc(plan.line)+'</p><small>Eastern time · Only this proposal will be saved.</small><div class="actions">'+btn('approveDraft|'+id,'Approve & save','main')+btn('discardDraft|'+id,'Discard','bad')+'</div>')
+ }catch(e){
+    reviewing=null
+    openModal('Check this draft','<p>'+esc(e.message)+'</p><p>'+esc(describeDraft(cleanDraft(draft)))+'</p>'+btn('discardDraft|'+id,'Discard','bad'))
+ }
+}
+async function finishDraft(id,approve){
+ if(approve&&reviewing?.id!==id)throw Error('Review the draft again.')
+ const plan=reviewing
+ await bridgeCall(approve?'approve':'discard',approve?plan:{id})
+ reviewing=null
+ modal.close()
+ try{
+    await loadAssistant()
+    if(integration.drafts.some(x=>x.id===id)||approve&&rev(plan.target)<=plan.revision)throw Error()
+    if(approve&&plan.target!=='tasks')date=plan.target
+    render()
+    say(approve?'Saved and verified.':'Draft discarded.')
+ }catch{render();say('Refresh to verify the result before trying again.')}
+}
+async function previewMail(){
+ const when=date
+ await loadAssistant()
+ date=when
+ render()
+ if(!integration.links.mail?.seen)return servicePanel('mail')
+ if(integration.drafts.some(x=>x.draft.date===date||x.draft.kind==='task'))throw Error('Review pending drafts in Assistant before sending.')
+ const message=bedtimeText(day(),tasks(),getDay(nextDate(date,-1)))
+ reviewing={date,message,revision:rev(date),settingsRevision:rev('tasks')}
+ openModal('Review bedtime email','<b>To '+esc(integration.email)+'</b><p>Hakeem | Daily summary | '+date+'</p><p class="draftText">'+esc(message)+'</p>'+btn('queueMail','Approve & queue email','main'))
+}
+
 function assistant(){
+ if(!preview)return liveAssistant()
  return divider(group('Recent conversations',preview?[
  ['Record my morning','Telegram   /   3 draft activities','Review','mic',-1,'batch'],['When did I leave the warehouse?','Desktop   /   Matched one activity','4:15 PM','monitor',0,'nav|Timeline'],['Move my study session','WhatsApp   /   Pending review','Review','history',1,'edit|2026-12-21|demo-9'],['Summarize my day','iPhone   /   Review open activities','Open','moon',2,'bounds']]:[['No conversations yet','Hermes is not connected.','Details','mic',-1,'connections']]),group('Planned channels',[
  ['Hermes Mobile','Not connected','Details','smartphone',-1,'connections'],['Desktop & terminal','One local agent','Details','monitor',-1,'connections'],['Telegram','Personal chat only','Details','send',-1,'connections'],['WhatsApp','Dedicated number','Details','message-circle',-1,'connections']]))+note(preview?'Sample conversations show the review process. No messages are sent.':'Hermes integration is planned. Log activities directly in Timeline for now.')
@@ -276,7 +381,7 @@ function inbox(){
  return divider(group('Recent threads',preview?[
  ['Updated course schedule','University   /   4 messages','Action needed','graduation-cap',1],['Delivery window confirmed','Personal Gmail   /   3 messages','Tomorrow','truck',0],['Gym membership receipt','Personal Gmail   /   1 message','Receipt','receipt',2],['Library hours for winter break','University   /   2 messages','Read later','book-open',1]]:[['No accounts linked','Email sync is not active.','Details','mail',-1,'connections']]),
  group(preview?'Updated course schedule':'Mail accounts',preview?[
- ['What changed','Tuesday’s class moved to 6 PM.','','calendar',1],['Next action','Confirm that you can attend.','','list-checks',0],['Suggested reply','Thank you. I can attend at 6 PM.','','pencil',-1],['Review reply','Check recipient and full message.','Draft','send',-1]]:[['Personal Gmail','No permission granted','Details','mail',0,'connections'],['University email','No permission granted','Details','graduation-cap',1,'connections']]))+note('Messages stay in the original mailbox. No email accounts are connected.')
+ ['What changed','Tuesday’s class moved to 6 PM.','','calendar',1],['Next action','Confirm that you can attend.','','list-checks',0],['Suggested reply','Thank you. I can attend at 6 PM.','','pencil',-1],['Review reply','Check recipient and full message.','Draft','send',-1]]:[['Personal Gmail','No permission granted','Details','mail',0,'connections'],['University email','No permission granted','Details','graduation-cap',1,'connections']]))+note('Messages stay in the original mailbox. Incoming email sync is off. Manage outgoing reports in Assistant.')
 }
 function memory(){
  return divider(group('Saved preferences',[
@@ -302,7 +407,7 @@ function render(){
  Search:['Search history','Find an activity by date, time or description.','View history','nav|History','history'],
  Reports:['Daily report',dateLabel(date),'View timeline','nav|Timeline','align-start-vertical'],
  Tasks:['Tasks & follow-ups','Plans stay separate from time you have already spent.','Add task','newTask'],
- Assistant:['Assistant','Hermes is not connected to this tracker.',preview?'Review drafts':'Connections',preview?'batch':'connections','list-checks'],
+ Assistant:['Assistant','Private drafts and reports',preview?'Review drafts':'Connect Hermes',preview?'batch':'linkService|hermes','list-checks'],
  Inbox:['Inbox','Personal Gmail and university account','Account settings','nav|Settings','settings-2'],
  Memory:['Memory & history','Review tracking rules and find saved activities.','Search activities','nav|Search','search'],
  'Import data':['Bring your history','Import your own records    /    Review before saving','Choose file','upload','upload'],
@@ -445,7 +550,7 @@ function reviewDay(d) {
     const controls='<h2>From wake-up to bedtime</h2><div class="grid"><div><p>Wake · '+pretty(date)+'</p><b>'+(d.wake?clock(d.wake):'Missing · totals stay zero')+'</b></div><div><p>Sleep · '+pretty(d.sleep.slice(0,10))+'</p><b>'+clock(d.sleep)+'</b></div></div>'+
       '<form id="close"><h3>Finish open activities</h3>'+ (open.map(r=>'<div class="endrow">'+mark(catIcon(r),kindIndex(r))+field('finish-'+r.id,esc(r.name)+' · from '+clock(r.start),d.sleep,'datetime-local','required')+'</div>').join('')||'<p>No timers need closing.</p>')+
       '<h3>Gaps to review</h3><div id="gaps"></div>'+btn('reviseBounds','Edit wake-up or bedtime','link')+'</form>'+
-      '<div class="inset"><b>'+ic('mail')+'　Daily recap</b><p>Open your report after saving to download it. Email delivery is not connected.</p></div>'
+      '<div class="inset"><b>'+ic('mail')+'　Daily recap</b><p>After saving, open Reports to review your bedtime email. Closing a day never sends it.</p></div>'
     const side='<h2>Ready to close?</h2><b>'+d.status+'</b><p>Approval will finish the open activities at the times you choose and save bedtime. Remaining gaps count as buffer.</p><div id="metrics"></div><button class="main" form="close">'+ic('check',18)+'　 Approve & close day</button>'
     workScreen('Close your day',dateLabel(date,false)+'    /    Review before saving',controls,side,'Going to bed past midnight?','The report belongs to the day you woke up. Choose tomorrow’s date for a bedtime after midnight.')
     const sync=()=>{
@@ -485,6 +590,19 @@ function draftStats(){
 async function action(value) {
     const [k, a, id] = value.split('|');
     switch (k) {
+        case 'syncAgent':modal.close();await loadAssistant();render();say('Latest drafts loaded.');break
+        case 'linkService':await servicePanel(a);break
+        case 'mailScript':await mailScript();break
+        case 'makeKey':await makeKey(a);break
+        case 'copySetup':await navigator.clipboard.writeText($('#pairValue').value);say('Copied. Clear your clipboard after setup.');break
+        case 'stopKey':openModal('Disconnect '+serviceName(a)+'?', '<p>Stop this key immediately.'+(a==='mail'?' Unsent queued emails will be cancelled. Remove the Google trigger too.':' Pending drafts stay available.')+'</p>'+btn('revokeKey|'+a,'Confirm disconnect','bad'));break
+        case 'revokeKey':await bridgeCall('revoke',{service:a});modal.close();integration=await bridgeCall('list');render();say('Disconnected.');break
+        case 'inspectDraft':await inspectDraft(a);break
+        case 'discardDraft':openModal('Discard this proposal?', '<p>Your saved entries stay unchanged.</p>'+btn('rejectDraft|'+a,'Discard draft','bad'));break
+        case 'rejectDraft':await finishDraft(a,false);break
+        case 'approveDraft':await finishDraft(a,true);break
+        case 'previewMail':await previewMail();break
+        case 'queueMail':await bridgeCall('queue',reviewing);reviewing=null;modal.close();say('Queued. Check Assistant for submission status.');break
         case 'dismissRenew':reauth.close();break
         case 'menu':openModal('Hakeem','<nav>'+nav.map(([s,im])=>btn('nav|'+s,ic(im)+s)).join('')+btn('nav|Search','Search')+btn('profile','Profile')+'</nav>');break;
         case 'mobile':document.body.classList.toggle('phoneMode');modal.close();render();document.documentElement.scrollTop=0;break;
@@ -559,6 +677,7 @@ async function action(value) {
             modal.close();
             document.documentElement.scrollTop=0;
             view = a;
+            if (a==='Assistant'&&!preview){render();await loadAssistant()}
             if (a === 'Today'){
                 date=currentDay()
             }
@@ -635,7 +754,7 @@ async function action(value) {
         case 'toggle':
         case 'removeTask': {
             const row = tasks().find(r => r.id === a);
-            review('Review task', k === 'toggle' ? tasks().map(r => r === row ? { ...row, done: !row.done } : r) : tasks().filter(r => r !== row), (k === 'removeTask' ? 'Remove ' : row.done ? 'Reopen ' : 'Complete ') + row.name + '?', 'tasks');
+            review('Review task', k === 'toggle' ? tasks().map(r => r === row ? { ...row, done: !row.done,completedOn:row.done?undefined:today() } : r) : tasks().filter(r => r !== row), (k === 'removeTask' ? 'Remove ' : row.done ? 'Reopen ' : 'Complete ') + row.name + '?', 'tasks');
             break;
         }
         case 'reload':
@@ -644,7 +763,7 @@ async function action(value) {
             break;
         case 'logout': {modal.close();rangeDraft=[];savedEditor=null;date=today();view='Today';
             const done = api('POST', { logout: true });
-            token = '';
+            token = '';integration=null;reviewing=null;
             displayName='Owner';annual=false;document.body.classList.remove('phoneMode');
             records.clear();
             pending = null;
@@ -748,6 +867,7 @@ async function submitForm(form) {
         case 'close': {
             const d = pending.body;
             await save(date, validate({ ...d, items: d.items.map(r => Object.hasOwn(values,'finish-'+r.id) ? { ...r, end: values['finish-'+r.id] } : r) }));
+            if(!preview)say('Day closed. Open Reports to review your bedtime email.')
             break;
         }
         case 'task':{

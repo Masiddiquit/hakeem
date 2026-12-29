@@ -1,5 +1,7 @@
 import {checkLists} from '../public/ledger.js';
 import { validate, usableId, minute } from '../public/time.js';
+import {rpc} from '../lib/remote.js';
+import {createHash,randomBytes} from 'node:crypto';
 export function checkRecord({ id, body, revision }) {
     if (!Number.isSafeInteger(revision) || revision < 0 || JSON.stringify(body).length > 300000)
         throw Error();
@@ -42,7 +44,8 @@ export default async function handle(req, res) {
         if (!auth.startsWith('Bearer '))
             return send(401, { error: 'Sign in first.' });
         const account = await call('/auth/v1/user');
-        if (!account.ok || (await account.json()).id !== uid)
+        const owner=account.ok ? await account.json() : null
+        if (owner?.id !== uid)
             return send(401, { error: 'Sign in again. Your session expired.' });
         if (req.method === 'POST' && req.body?.activate === true) {
             const {password} = req.body;
@@ -56,6 +59,37 @@ export default async function handle(req, res) {
         if (req.method === 'POST' && req.body?.logout === true) {
             await call('/auth/v1/logout?scope=local', { method: 'POST' });
             return send(200, { ok: true });
+        }
+        if (req.method==='POST' && req.body?.bridge){
+            const {bridge:op,service,id}=req.body
+            if(!['pair','revoke','list','approve','discard','queue'].includes(op))
+                return send(400,{error:'Unknown request.'})
+            let p={}, secret
+            if(op==='pair'||op==='revoke'){
+                if(!['hermes','mail'].includes(service))return send(400,{error:'Check service.'})
+                p={service}
+                if(op==='pair'){
+                    secret='hk_'+randomBytes(32).toString('hex')
+                    p.digest=createHash('sha256').update(secret).digest('hex')
+                }
+            }
+            if(op==='approve'){
+                const {target,body,revision,settingsRevision}=req.body
+                try{checkRecord({id:target,body,revision})}
+                catch{return send(400,{error:'Check the proposed record.'})}
+                p={id,target,body,revision,settingsRevision}
+            }
+            if(op==='discard')p={id}
+            if(op==='queue'){
+                const {date,message,settingsRevision,revision}=req.body
+                if(typeof message!=='string'||!message.trim()||message.length>60000)return send(400,{error:'Review the recap length.'})
+                p={date,message,settingsRevision,revision}
+            }
+            const data=await rpc(op,p,{Authorization:auth})
+            if(!data)return send(409,{error:'Check the connection in Assistant.'})
+            if(data.conflict)return send(409,{error:'Records changed. Refresh in Assistant and review again.'})
+            if(data.duplicate)return send(409,{error:'Already queued or sent. Check email history.'})
+            return send(200,{...data,secret,email:owner.email?.toLowerCase()})
         }
         const base = '/rest/v1/hakeem_records';
         if (req.method === 'GET') {

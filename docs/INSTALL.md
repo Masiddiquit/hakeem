@@ -14,6 +14,8 @@ Use a dedicated project for each owner. Never reuse another application's databa
 insert into public.hakeem_owner (uid) values ('YOUR_AUTH_USER_UUID');
 ~~~
 
+For the Assistant page, apply the [private assistant migration](../supabase/migrations/20261229011726_private_assistant_bridge.sql) once after the base schema. See [connection instructions](INTEGRATIONS.md).
+
 The single allowed row is the account binding. The app cannot register or replace an owner. Each record contains a date or the word `tasks`, a JSON body and an integer revision. Dates are waking dates. No sample rows are inserted.
 
 6. Check that the Data API is enabled and exposes the public schema. The migration grants only the access needed by authenticated users. Anonymous roles have no table access. Check the Supabase security advisors before using personal records.

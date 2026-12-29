@@ -1,0 +1,43 @@
+// Private Hakeem mailer. Put the mail key in Script properties, never in this code.
+const site = __HAKEEM_SITE__
+const recipient = __HAKEEM_EMAIL__
+function installHakeem() {
+  if (Session.getEffectiveUser().getEmail().toLowerCase() !== recipient)
+    throw Error('Open this script with the same Google account as the tracker.')
+  if (MailApp.getRemainingDailyQuota() < 1) throw Error('No email capacity today.')
+  if (!hakeemRequest('ready').ok) throw Error('Check your Hakeem mail key.')
+  const old = ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'hakeemTick')
+  ScriptApp.newTrigger('hakeemTick').timeBased().everyMinutes(1).create()
+  old.forEach(t => ScriptApp.deleteTrigger(t))
+}
+function hakeemRequest(op, id) {
+  const key = PropertiesService.getScriptProperties().getProperty('HAKEEM_MAIL_KEY')
+  if (!key || !/^hk_[a-f0-9]{64}$/.test(key)) throw Error('Set HAKEEM_MAIL_KEY in Project Settings.')
+  const r = UrlFetchApp.fetch(site + '/api/hermes', {method:'post', contentType:'application/json',
+    headers:{Authorization:'Bearer '+key}, followRedirects:false, muteHttpExceptions:true,
+    payload:JSON.stringify({op,id})})
+  if (r.getResponseCode() === 401) { stopHakeem(); throw Error('Key revoked. Trigger stopped.') }
+  if (r.getResponseCode() !== 200) throw Error('Check Hakeem mail status.')
+  return JSON.parse(r.getContentText())
+}
+function hakeemTick() {
+  const now = Utilities.formatDate(new Date(),'America/New_York','HHmm')
+  // Every ten minutes for approved bedtime mail, every minute near 7 for the morning brief.
+  if (Number(now)%10 && (now<'0700'||now>'0709')) return
+  const lock = LockService.getScriptLock()
+  if (!lock.tryLock(2000)) return
+  try {
+    if (Session.getEffectiveUser().getEmail().toLowerCase() !== recipient || MailApp.getRemainingDailyQuota()<1) return
+    for (let i=0; i<3; i++){
+      const item=hakeemRequest('claim')
+      if (item.empty) return
+      if (!/^(morning|bedtime)-\d{4}-\d{2}-\d{2}$/.test(item.id) || !item.message) throw Error('Invalid mail item.')
+      const label=item.id.startsWith('morning-')?'Morning briefing':'Daily summary'
+      MailApp.sendEmail(recipient,'Hakeem | '+label+' | '+item.id.slice(-10),item.message)
+      if(!hakeemRequest('sent',item.id).ok) throw Error('Check Sent before retrying.')
+    }
+  } finally { lock.releaseLock() }
+}
+function stopHakeem() {
+  ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='hakeemTick').forEach(t=>ScriptApp.deleteTrigger(t))
+}

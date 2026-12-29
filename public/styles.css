@@ -481,3 +481,9 @@ input[type=datetime-local],input[type=date],input[type=time]{min-width:0;max-wid
  .page-History .columns{gap:3px}
  .mapScroll .track .axis span:nth-child(even){display:none}
 }
+.draftText{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
+#pairValue{font:13px/1.55 monospace;min-height:145px;overflow-wrap:anywhere}
+.page-Assistant .pair{margin-bottom:18px}
+.page-Assistant .listrow .grow{overflow-wrap:anywhere;min-width:0}
+.page-Assistant .card>p{overflow-wrap:anywhere}
+@media print{#pairValue{display:none!important}}

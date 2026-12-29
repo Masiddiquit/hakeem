@@ -1,17 +1,23 @@
-# Integration plan
+# Connect your private assistant
 
-The Connections view reports what is connected. No provider is connected in this release. The tracker and downloads do not require the assistant.
+The website works without either connection. Use your own verified owner account. The sample preview never pairs. Install the [integration migration](../supabase/migrations/20261229011726_private_assistant_bridge.sql) after the base schema. The database holds independent key digests. Only the owner session can issue or revoke each key. Keep credentials and personal instructions out of this repository.
 
-## Hermes
+## Hermes Desktop
 
-A future connector on the owner's computer will read approved requests and propose structured activities. It must use a separately revocable credential limited to draft creation and authorized lookups. It should not receive the database password or unrestricted account access. Keep the agent private and do not expose an unprotected local agent port.
+1. Sign in to your production tracker. Go to **Assistant → Hermes → Create private key**. Make this change only for a private agent. Creating a replacement disconnects the previous key.
+2. Use the generated server configuration with your agent's active profile. In a remote HTTP MCP settings editor, use the URL and the Authorization header from the snippet. Alternatively merge its server into the existing mcp_servers section of the profile's config.yaml. Keep existing configuration and avoid duplicating the parent section. Never paste a key in chat, send screenshots of it or include it in your instructions. Protect the local configuration and clear the clipboard.
+3. In Hermes open the agent's Instructions and save your private SOUL.md. Restart the agent or reload MCP and start a new chat. Ask it to run only connection_check on the Hakeem server. Click **Refresh** on the Assistant page to see last contact. Contact alone does not prove that records were saved.
+4. In a private chat, describe an activity. Ask for a proposal. Review it on the website with **Assistant → Refresh → Review**. Approve the selected proposal or discard it. A correction uses a new proposal. A receipt says pending, saved or discarded. An exact retry with the same reference returns the same receipt. Use Timeline for edits to saved entries.
+5. In Assistant open the service and use **Disconnect** to revoke its key. Remove the server from the local profile too.
 
-Map all verified private channels to the same tracker. Preserve the original message time, dates and activity overlaps. Deduplicate retries and review likely matches across channels. Accept multilingual input and return English text. Present single or batch approval before writing. An unavailable host must leave the request visibly pending.
+The remote HTTP server at /api/hermes supports JSON responses over stateless MCP. It receives no website login. It can propose an activity, task, wake time, bedtime, hold, resume or finish, and read a receipt. It can look up names, IDs, types, states and times from today and six preceding New York waking dates. It has no general task search, private notes, approval, deletion, mailbox, calendar or database access. Data in a chat can reach your model provider. Use nonpersonal references for retries. Draft contents are cleared on decision. Receipt IDs, references and decisions are retained for deduplication. Up to 80 pending drafts and 500 new proposals per rolling 24 hours.
 
-## Mail and calendar
+## Private outgoing reports
 
-Connect each account independently. Request read access for inbox summaries and calendar lookups. Only request sending or event editing if enabled by the owner. An event is a plan, not evidence of an activity. Keep raw messages in the original mailbox. Never automatically turn a message into a personal record. Send a single bedtime summary after explicit review, using a unique receipt per waking date to prevent repeat sends.
+1. In **Assistant → Personal email**, check that the displayed owner email is the Google account you intend to use. Open [Google Apps Script](https://script.google.com/home) as that account and create a private project. Keep it unshared.
+2. Create the separate mail key on the website. In the Google project choose **Project Settings → Script properties** and save it as **HAKEEM_MAIL_KEY**. The site shows the secret only once. Use **Get Google script** for your site-specific code. The script itself has no key.
+3. Replace the new project's sample code, save, select **installHakeem** and run it once. Review Google's permissions. The script checks the account, uses MailApp for outgoing email and contacts your tracker. It does not read your mailbox. Check **Triggers** for one hakeemTick and **Executions** for errors. Do not create another schedule in your AI agent.
+4. The trigger checks the Eastern clock each minute. It requests saved due and overdue tasks and the previous wake date's totals starting at 7 AM, with catch-up before noon. Trigger timing and quota depend on Google. Only a single pickup is issued per date. Bedtime summaries require a saved closed day and **Reports → Review bedtime email → Approve & queue email**. Pending drafts for that day or any open task proposals must be resolved before queuing. The script checks for approved mail about every ten minutes.
+5. Check **Assistant → Report history**. Queued means waiting. A claim without acknowledgement means uncertain delivery. Check your Sent folder and trigger executions before any manual retry. A successful submission means Google accepted the send request. Delivery is not guaranteed. Never send a second copy automatically. Submitted report bodies are cleared. The date and status remain. Use **Disconnect** to revoke a key and clear unclaimed bedtime mail. Run **stopHakeem** to remove the trigger. Remove the script property too.
 
-## Historical records
-
-No company database link or automatic migration. Any future importer should accept an owner export, show duplicate candidates, retain raw intervals, flag invalid times and reconcile totals before approval. Never impute a missing event from an observed routine.
+No inbox monitoring, calendar sync, external channel registration or automatic company imports. Keep raw activity history separate from future plans.

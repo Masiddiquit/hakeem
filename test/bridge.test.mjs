@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import vm from 'node:vm'
+import {readFileSync} from 'node:fs'
+import {proposal,cleanDraft,bedtimeText,morningText,timeSummary} from '../public/bridge.js'
+import {empty,minute,totals} from '../public/time.js'
+import remote from '../api/hermes.js'
+
+const date='2026-12-27',at=t=>date+'T'+t
+const plan=(d,x,id='r1')=>proposal({date,...x},id,d,{lists:[],tasks:[]},minute(at('18:00'))).body
+test('One trip and an overlapping work interval survive personal time, overnight close and away credit',()=>{
+ let d=plan(empty(date),{kind:'wake',start:at('11:09')})
+ for(const [id,type,start,end] of [['trip','Travel','11:09','23:09'],['doc','Work','12:12','15:16'],['call','Personal','15:15','15:30']])
+   d=plan(d,{kind:'activity',type,name:id,start:at(start),end:at(end),notes:'secret note'},id)
+ d=plan(d,{kind:'sleep',end:at('23:09')})
+ assert.deepEqual(totals(d).values,[183,15,720,0,0])
+ for(const status of ['Vacation','Day off'])assert.deepEqual(totals({...d,status}).values,[0,15,720,0,0])
+ const text=bedtimeText(d,[],null)
+ assert(text.includes('12h')&&text.includes('3h 3m')&&!text.includes('secret note'))
+ assert.throws(()=>plan(d,{kind:'sleep',end:at('23:10')}))
+})
+test('Hold and resume only the selected timer, approve sleep after midnight',()=>{
+ let d=plan(empty(date),{kind:'wake',start:at('20:00')})
+ d=plan(d,{kind:'activity',name:'Trip',type:'Travel',start:at('20:00')},'trip')
+ d=plan(d,{kind:'activity',name:'Call',type:'Work',start:at('23:00')},'call')
+ d=plan(d,{kind:'hold',target:'call',end:at('23:30')})
+ assert.equal(d.items[0].state,'In Progress')
+ d=plan(d,{kind:'resume',target:'call',start:at('23:45')},'second')
+ const now=minute('2026-12-28T01:00')
+ assert.deepEqual(totals(d,now).values,[105,0,300,0,0])
+ d=plan(d,{kind:'finish',target:'second',end:'2026-12-28T01:00'})
+ d=plan(d,{kind:'sleep',end:'2026-12-28T04:00'})
+ assert.deepEqual(totals(d).values,[105,0,480,0,0])
+ assert.equal(d.items[1].state,'On Hold')
+})
+test('Reject malformed drafts, unknown categories, and unsigned MCP requests',async()=>{
+ assert.throws(()=>cleanDraft({kind:'task',name:'Test',due:'2026-02-31'}))
+ assert.throws(()=>cleanDraft({kind:'activity',type:'Work',name:'x',date,start:at('11:00'),end:at('10:00')}))
+ assert.throws(()=>plan(empty(date),{kind:'activity',type:'Work',name:'x',start:at('11:00'),category:'Unknown'}))
+ assert.match(timeSummary(empty(date)),/missing/)
+ const status=(method,headers)=>remote({method,headers},{setHeader(){},status(code){return {json:()=>code}}})
+ assert.equal(await status('GET',{}),405)
+ assert.equal(await status('POST',{'content-type':'application/json'}),401)
+ assert.equal(await status('POST',{'content-type':'application/json',origin:'https://example.invalid'}),403)
+})
+test('Morning distinguishes missing recap, empty schedule, overdue and due',()=>{
+ const day={id:'morning-2026-12-28',tasks:[]}
+ assert.match(morningText(day),/No tasks scheduled today.[\s\S]*No day saved/)
+ assert.match(morningText({...day,tasks:[{due:date,name:'Call'},{due:'2026-12-28',name:'Pack'}]}),/Overdue.*Call\nToday.*Pack/)
+})
+test('Google sender uses the owner only, one trigger, approved mail, no early dispatch and no duplicate pickup',()=>{
+ const site='https://tracker.example.invalid',owner='owner@example.invalid'
+ const code=readFileSync('public/mail-setup.txt','utf8').replace('__HAKEEM_SITE__',JSON.stringify(site)).replace('__HAKEEM_EMAIL__',JSON.stringify(owner))
+ const keys=[],sent=[],triggers=[],requests=[]
+ let who='elsewhere@example.invalid',clock='0659'
+ const env={
+  Session:{getEffectiveUser:()=>({getEmail:()=>who})},PropertiesService:{getScriptProperties:()=>({getProperty:()=> 'hk_'+'f'.repeat(64)})},
+  Utilities:{formatDate:(_,zone)=>{assert.equal(zone,'America/New_York');return clock}},
+  MailApp:{getRemainingDailyQuota:()=>50,sendEmail:(...a)=>sent.push(a)},
+  ScriptApp:{getProjectTriggers:()=>triggers,newTrigger:name=>({timeBased:()=>({everyMinutes:n=>({create:()=>{assert.equal(n,1);triggers.push({getHandlerFunction:()=>name})}})})}),deleteTrigger:t=>triggers.splice(triggers.indexOf(t),1)},
+  LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},
+  UrlFetchApp:{fetch:(url,opts)=>{
+   assert.equal(url,site+'/api/hermes');assert(!opts.followRedirects)
+   const {op}=JSON.parse(opts.payload);requests.push(op)
+   return {getResponseCode:()=>200,getContentText:()=>JSON.stringify(op==='claim'?keys.shift()||{empty:true}:{ok:true})}
+  }}
+ }
+ vm.runInNewContext(code,env)
+ assert.throws(()=>env.installHakeem())
+ who=owner;env.installHakeem();env.installHakeem()
+ assert.equal(triggers.length,1)
+ keys.push({id:'morning-'+date,message:'No tasks scheduled today.'})
+ env.hakeemTick();assert.equal(sent.length,0)
+ clock='0700';env.hakeemTick();env.hakeemTick()
+ assert.deepEqual(sent,[[owner,'Hakeem | Morning briefing | '+date,'No tasks scheduled today.']])
+ assert.equal(requests.filter(x=>x==='sent').length,1)
+ env.stopHakeem();assert.equal(triggers.length,0)
+})

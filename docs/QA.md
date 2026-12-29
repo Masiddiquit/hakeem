@@ -38,3 +38,7 @@ Use a sample preview for edits. In Chrome, test both Review buttons, category cr
 For a 12-hour trip from 11:09 AM to 11:09 PM, add work from 12:12 PM to 3:16 PM and a personal call from 3:15 PM to 3:30 PM. Expect 3h 3m productive, 15m personal, 12h travel, no delivery, no buffer and 12h awake. All three entries must match a 3:15 PM search. On a day off or vacation only the productive total should drop to zero.
 
 A passing route inventory means each handler ran in a test. Device-specific pickers, real email delivery, saved files on disk, operating-system print dialogs and every possible combination of inputs require separate verification.
+
+## Assistant checks
+
+The control run exercises MCP discovery, pairing, revocation, safe rendering, draft replay, stale review, duplicates, approvals and rejection. Its database clock for the mail pickup is fixed to 7 AM Eastern. It verifies that one approved bedtime recap and one automatic morning briefing are claimed at most once. The unit suite simulates Google services. No test sends an email. Verify actual consent, installed trigger, first delivery and the local Hermes handshake separately.

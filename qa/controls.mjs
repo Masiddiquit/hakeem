@@ -2,6 +2,7 @@
 import {createRequire} from 'node:module'
 import {readFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
+import remote from '../api/hermes.js'
 import handler from '../api/records.js'
 import {minute, empty, nextDate} from '../public/time.js'
 const require=createRequire(import.meta.url)
@@ -13,9 +14,11 @@ const other='22222222-2222-4222-8222-222222222222'
 await db.exec(`create role anon;create role authenticated;create schema auth;
  create table auth.users(id uuid primary key);
  insert into auth.users values ('${uid}'),('${other}');
- create function auth.uid() returns uuid language sql stable as $$select current_setting('app.test')::uuid$$;
+ create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('app.test'),'')::uuid$$;
  grant usage on schema auth to authenticated;`)
 await db.exec(read('supabase/migrations/001_private.sql'))
+// Lock the database fixture to a morning in Eastern time for both services.
+await db.exec(read('supabase/migrations/20261229011726_private_assistant_bridge.sql').replace("now() at time zone 'America/New_York'","timestamp '2026-12-28 07:00:00'"))
 await db.exec(`insert into hakeem_owner values(true,'${uid}');
  set role authenticated; set app.test='${uid}';`)
 const origin='https://example.invalid'
@@ -33,10 +36,21 @@ globalThis.fetch=async(url,opts)=>{
    session=crypto.randomUUID()
    return reply({user:{id:uid},access_token:session})
  }
+ if(path==='/rest/v1/rpc/hakeem_bridge'){
+   const key=opts.headers['x-hakeem-key']
+   if(!key&&(!session||opts.headers.Authorization!=='Bearer '+session))return reply({},401)
+   if(key)await db.exec("reset role;set role anon;set app.test=''")
+   try{
+     await db.query("select set_config('request.headers',$1,false)",[JSON.stringify({'x-hakeem-key':key})])
+     const row=await db.query("select public.hakeem_bridge($1,$2::jsonb) as val",[x.op,JSON.stringify(x.p)])
+     return reply(row.rows[0].val)
+   }catch(e){console.log(e.message,e.where);throw e}
+   finally{if(key)await db.exec(`reset role;set role authenticated;set app.test='${uid}'`)}
+ }
  if(!session||opts.headers.Authorization!=='Bearer '+session)return reply({},401)
  if(path==='/auth/v1/user'){
     if(opts.method==='PUT')password=x.password
-    return reply({id:uid})
+    return reply({id:uid,email:'owner@example.invalid'})
  }
  if(path==='/auth/v1/logout'){session='';return reply({})}
  assert.equal(path,'/rest/v1/hakeem_records')
@@ -52,9 +66,9 @@ globalThis.fetch=async(url,opts)=>{
    return reply(rows)
  }catch(e){if(e.code==='23505')return reply({},409);throw e}
 }
-const script=['time','ledger','icons','app'].map(n=>read('public/'+n+'.js').replaceAll('export ','').replace(/^import .+$/gm,'')).join('\n')
+const script=['time','ledger','bridge','icons','app'].map(n=>read('public/'+n+'.js').replaceAll('export ','').replace(/^import .+$/gm,'')).join('\n')
 const date='2026-12-28', at=h=>date+'T'+h
-let now=minute(at('18:00')), w,doc,blob,download,printed=0,popup='',dialogs=0
+let copied='',now=minute(at('18:00')), w,doc,blob,download,printed=0,popup='',dialogs=0
 const routes=new Set(),forms=new Set(),faults=[]
 function boot(hash='',demo=false){
  w?.close()
@@ -77,7 +91,9 @@ function boot(hash='',demo=false){
    if(a)routes.add(a.split('|')[0])
    if(e.target.id==='file'){dialogs++;e.preventDefault()}
  },true)
+ w.navigator.clipboard={writeText:async t=>{copied=t}}
  w.fetch=async(path,o)=>{
+   if(path==='/mail-setup.txt')return new Response(read('public/mail-setup.txt'))
    pending++
    try{
      let status,response
@@ -382,6 +398,77 @@ try{
    await act('cancel')
  }
  console.log(checked,'additional shortcut, calendar, drill-down and row checks passed')
+ {
+ const invoke=async(key,data)=>{
+   let code,out
+   await remote({method:'POST',headers:{authorization:'Bearer '+key,'content-type':'application/json'},body:data},{
+     setHeader(){},status(n){code=n;return this},json(d){out=d},end(){}
+   })
+   return [code,out]
+ }
+ const tool=async(key,name,args={})=>{
+    const [code,data]=await invoke(key,{jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})
+    assert.equal(code,200,JSON.stringify(data))
+    return JSON.parse(data.result.content[0].text)
+ }
+ await nav('Assistant')
+ await act('linkService|hermes');await act('makeKey|hermes')
+ const config=$('#pairValue').value, key=config.match(/hk_[a-f0-9]{64}/)[0]
+ assert.match(config,/api\/hermes/)
+ await act('copySetup');assert.equal(copied,config)
+ await act('syncAgent')
+ assert.equal((await invoke('hk_'+'0'.repeat(64),{}))[0],401)
+ assert.equal((await invoke(key,{jsonrpc:'2.0',id:2,method:'initialize'}))[1].result.serverInfo.name,'hakeem')
+ assert.equal((await invoke(key,{jsonrpc:'2.0',id:3,method:'tools/list'}))[1].result.tools.length,4)
+ assert.equal((await tool(key,'connection_check')).connected,true)
+ const before=await dbDay()
+ const req={ref:'message-0001',kind:'task',name:'<test & proof>',due:date}
+ const {id:receipt}=await tool(key,'propose',req)
+ assert(receipt)
+ assert.equal((await tool(key,'propose',req)).id,receipt)
+ assert.equal((await tool(key,'propose',{...req,name:'replacement'})).conflict,true)
+ assert.equal((await tool(key,'receipt',{id:receipt})).state,'pending')
+ await act('syncAgent');assert.match(text(),/<test & proof>/)
+ await act('inspectDraft|'+receipt);assert.match(text(),/Review Hermes draft/)
+ await act('approveDraft|'+receipt)
+ assert.equal((await tool(key,'receipt',{id:receipt})).state,'saved')
+ assert.equal((await body('tasks')).tasks.filter(t=>t.name===req.name).length,1)
+ assert.deepEqual(await dbDay(),before)
+ const item=await tool(key,'propose',{ref:'message-0002',kind:'activity',type:'Personal',name:'Walk',date,start:at('11:00'),end:at('11:15')})
+ await act('syncAgent');await act('inspectDraft|'+item.id)
+ await db.query("update hakeem_records set revision=revision+1 where id=$1",[date])
+ await act('approveDraft|'+item.id);assert.match(err(),/Records changed/)
+ await act('cancel');await act('inspectDraft|'+item.id);await act('approveDraft|'+item.id)
+ assert.equal((await dbDay()).items.at(-1).name,'Walk')
+ const dup=await tool(key,'propose',{...req,ref:'message-0003'})
+ await act('syncAgent');await act('inspectDraft|'+dup.id);assert.match(text(),/already matches/)
+ await act('discardDraft|'+dup.id);await act('rejectDraft|'+dup.id)
+ assert.equal((await tool(key,'receipt',{id:dup.id})).state,'discarded')
+ const recent=await tool(key,'recent_day',{date})
+ assert(!JSON.stringify(recent).includes('Customer <A>'));assert(recent.items.length)
+ await act('linkService|mail');await act('makeKey|mail')
+ const mail=$('#pairValue').value
+ await act('mailScript');assert.match($('#pairValue').value,/installHakeem/);assert(!$('#pairValue').value.includes(mail))
+ await act('cancel')
+ assert.equal((await invoke(mail,{op:'list'}))[0],403)
+ assert((await invoke(mail,{op:'ready'}))[1].ok)
+ await nav('Reports');await pick(date);await act('previewMail')
+ assert.match(text(),/owner@example.invalid/);assert(!text().includes('Customer <A>'))
+ await act('queueMail');assert.match(err(),/Queued/)
+ await act('previewMail');await act('queueMail');assert.match(err(),/Already queued/)
+ await act('cancel')
+ const bedtime=(await invoke(mail,{op:'claim'}))[1]
+ assert.equal(bedtime.id,'bedtime-'+date)
+ assert(bedtime.message.includes('NY to Philly'))
+ assert((await invoke(mail,{op:'sent',id:bedtime.id}))[1].ok)
+ const morning=(await invoke(mail,{op:'claim'}))[1]
+ assert.equal(morning.id,'morning-'+date)
+ assert(morning.message.includes(req.name))
+ assert((await invoke(mail,{op:'claim'}))[1].empty)
+ await nav('Assistant');await act('linkService|hermes');await act('stopKey|hermes');await act('revokeKey|hermes')
+ assert.equal((await invoke(key,{}))[0],401)
+ console.log('MCP pairing, scope, retries, escaped content, stale approval, duplicate review, revocation and private report queue passed')
+ }
  session=''
  await nav('Settings');await act('reload');assert.match(text(),/Session expired/)
  await act('dismissRenew')

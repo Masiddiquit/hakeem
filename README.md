@@ -14,6 +14,7 @@ A private timeline for one person's waking day. Keep concurrent activities, look
 | History | Filter activity titles and notes by words, dates, time of day and type. Find the activity occupying a minute even if it started the night before. |
 | Reports | Download a daily CSV with totals, a standalone HTML report, or use the print dialog to save a PDF. History exports just the matching rows. |
 | Tasks | Review due and overdue tasks. Edit titles, due dates and notes and start a linked timer when ready. Completing a task does not create a time entry. |
+| Assistant | Review private Hermes proposals and set up the morning briefing and approved bedtime emails. |
 | Settings | Manage your name, categories, custom types and statuses. Follow the system appearance or switch themes. Export all saved records as private JSON. |
 
 This release uses New York time. It has no public registration, analytics, third-party scripts or built-in AI credentials. No one else's installation is required.
@@ -43,7 +44,7 @@ For a [persistent installation](docs/INSTALL.md), create **your own** Supabase a
 
 The tracker loads saved days in batches on sign-in and filters locally. Use Settings to refresh after changes on another device. A stale revision is rejected. Export a backup regularly. The JSON file is a raw export, with an option to restore a missing day after review.
 
-Hermes, email, calendar, scheduled reminders and Hourline imports are planned integrations. No background monitoring runs. See the [connection plan](docs/INTEGRATIONS.md).
+Optional [Hermes drafts and outgoing reports](docs/INTEGRATIONS.md) use separate revocable keys. The agent cannot commit records. The independent Google sender requires setup and authorization. Incoming email, calendar, reminder sync and automatic Hourline imports remain offline.
 
 ## Using the source
 
