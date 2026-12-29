@@ -276,13 +276,14 @@ function tasksPage(){
 function settings(){
  const pictures=['System','Light','Dark'].map(x=>`<button data-act="theme|${x}" class="skin ${theme===x?'chosen':''}"><i class="${x}"></i><span>${x}${ic(theme===x?'circle-check':'circle')}</span></button>`).join('')
  return listPanel()+card('<h2>Appearance</h2><div class="skins">'+pictures+'</div>')+divider(group('Connections',[
- ['Personal Gmail','7 AM briefing & approved recaps','Set up','mail',0,preview?'connections':'linkService|mail'],['University email','School authorization required','Details','graduation-cap',1,'connections'],['Hermes',preview?'Sample only':statusLabel('hermes'),'Set up','monitor',2,preview?'connections':'linkService|hermes'],['Daily report','Review and download your recap.','Open','moon',0,'nav|Reports']]),group('Your data',[...(preview?[]:[['Refresh records','Check for changes from another device','Refresh','history',0,'reload']]),
+ ['Personal Gmail','7 AM briefing & approved recaps','Set up','mail',0,preview?'connections':'linkService|mail'],['University email','School authorization required','Details','graduation-cap',1,'connections'],['Hermes',preview?'Sample only':statusLabel('hermes'),connectionAction('hermes'),'monitor',2,preview?'connections':'linkService|hermes'],['Daily report','Review and download your recap.','Open','moon',0,'nav|Reports']]),group('Your data',[...(preview?[]:[['Refresh records','Check for changes from another device','Refresh','history',0,'reload']]),
  ['Private profile','Only you can view your timeline','Account','user',0,'profile'],['Memory & history','View tracking rules and history','View','brain',1,'nav|Memory'],['Data portability','Download a personal backup','Export','download',2,'backup'],[preview?'Reset preview':'Sign out',preview?'Clear the temporary workspace':'Close this session',preview?'Reset':'Sign out','log-out',3,preview?'reset':'logout']]))
 }
 let integration=null,reviewing=null
 const bridgeCall=(bridge,args={})=>api('POST',{bridge,...args})
 const rev=id=>records.get(id)?.revision||0
 const serviceName=k=>k==='mail'?'Personal email':'Hermes'
+const connectionAction=k=>integration?.links[k]?'Manage':'Set up'
 const statusLabel=k=>{
  const link=integration?.links[k]
  if(!integration)return 'Check connection'
@@ -297,15 +298,19 @@ async function loadAssistant(){
 function liveAssistant(){
  const list=integration?.drafts||[]
  const rows=list.map(({draft,id})=>{
-   try{const x=cleanDraft(draft);return [x.name||x.kind,describeDraft(x),'Review','list-checks',0,'inspectDraft|'+id]}
+   try{
+     const x=cleanDraft(draft)
+     const title=x.items?.length===1?x.items[0].name:x.items?'New checklist':x.completeIds?'Complete tasks':x.name||x.kind
+     return [title,describeDraft(x),'Review','list-checks',0,'inspectDraft|'+id]
+   }
    catch{return ['Unreadable draft','Request a corrected draft','Discard','list-checks',3,'discardDraft|'+id]}
  })
  const feed=card(top('Waiting for review',btn('syncAgent','Refresh','link'))+
    (rows.length?rows.map(row=>actionRow(...row)).join(''):'<p>'+(integration?'No pending drafts.':'Refresh to load drafts.')+'</p>')+
    '<small>Only approved drafts change your records. Review every item in a checklist before approving the group.</small>')
  const setup=group('Private connections',[
-   ['Hermes',statusLabel('hermes'),'Set up','monitor',0,'linkService|hermes'],
-   ['Personal email',statusLabel('mail'),'Set up','mail',1,'linkService|mail'],
+   ['Hermes',statusLabel('hermes'),connectionAction('hermes'),'monitor',0,'linkService|hermes'],
+   ['Personal email',statusLabel('mail'),connectionAction('mail'),'mail',1,'linkService|mail'],
    ['Bedtime recap','Choose a closed day, then review the email.','Reports','moon',2,'nav|Reports']
  ])
  const history=(integration?.mail||[]).map(m=>'<p><b>'+esc(m.id)+'</b><br>'+esc(({submitted:'Submitted to Google',queued:'Waiting for sender',claimed:'Delivery unverified · check Sent'})[m.state])+' · '+esc(local(Date.parse(m.changed)).replace('T',' '))+' ET</p>').join('')
@@ -419,7 +424,7 @@ function render(){
  Search:['Search history','Find an activity by date, time or description.','View history','nav|History','history'],
  Reports:['Daily report',dateLabel(date),'View timeline','nav|Timeline','align-start-vertical'],
  Tasks:['Tasks & follow-ups','Plans stay separate from time you have already spent.','Add task','newTask'],
- Assistant:['Assistant','Private drafts and reports',preview?'Review drafts':'Connect Hermes',preview?'batch':'linkService|hermes','list-checks'],
+ Assistant:['Assistant','Private drafts and reports',preview?'Review drafts':integration?.links.hermes?'Manage Hermes':integration?'Connect Hermes':'Hermes settings',preview?'batch':'linkService|hermes','list-checks'],
  Inbox:['Inbox','Personal Gmail and university account','Account settings','nav|Settings','settings-2'],
  Memory:['Memory & history','Review tracking rules and find saved activities.','Search activities','nav|Search','search'],
  'Import data':['Bring your history','Import your own records    /    Review before saving','Choose file','upload','upload'],

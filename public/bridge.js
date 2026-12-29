@@ -49,7 +49,7 @@ export function timeSummary(d,now){
   return [...buckets,'Awake'].map((s,i)=>s+' '+fmt([...values,awake][i])).join(' · ')+(d.sleep?'':' (partial)')
 }
 export function describeDraft(x){
-  if(x.kind==='task'&&x.items)return x.listName+' · Add '+x.items.length+' tasks'
+  if(x.kind==='task'&&x.items)return x.listName+' · Add '+x.items.length+(x.items.length===1?' task':' tasks')
   if(x.kind==='task'&&x.completeIds)return x.listName+' · Mark '+x.completeIds.length+' done'
   if(x.kind==='task')return (x.listName?x.listName+' · ':'')+x.name+' · '+(x.due?'Due '+x.due:'No due date')
   if(x.kind==='activity')return x.name+' · '+x.type+' / '+x.category+' · '+x.state+' · '+(x.start||'Untimed')+(x.end?' to '+x.end:'')

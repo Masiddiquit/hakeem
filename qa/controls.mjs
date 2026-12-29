@@ -413,6 +413,7 @@ try{
     return JSON.parse(data.result.content[0].text)
  }
  await nav('Assistant')
+ assert.match(text(),/Connect Hermes/)
  await act('linkService|hermes');await act('makeKey|hermes')
  const config=$('#pairValue').value, key=config.match(/hk_[a-f0-9]{64}/)[0]
  assert.match(config,/api\/hermes/)
@@ -422,6 +423,15 @@ try{
  assert.equal((await invoke(key,{jsonrpc:'2.0',id:2,method:'initialize'}))[1].result.serverInfo.name,'hakeem')
  assert.equal((await invoke(key,{jsonrpc:'2.0',id:3,method:'tools/list'}))[1].result.tools.length,5)
  assert.equal((await tool(key,'connection_check')).connected,true)
+ await act('syncAgent')
+ assert.match(text(),/Manage Hermes/)
+ assert.doesNotMatch(text(),/Connect Hermes/)
+ const single=await tool(key,'propose',{ref:'one-item',kind:'task',listName:'Setup',items:[{name:'Review <settings>'}]})
+ await act('syncAgent')
+ assert.match(text(),/Review <settings>/)
+ assert.match(text(),/Setup · Add 1 task(?!s)/)
+ await act('inspectDraft|'+single.id)
+ await act('discardDraft|'+single.id);await act('rejectDraft|'+single.id)
  const before=await dbDay()
  const req={ref:'message-0001',kind:'task',name:'<test & proof>',due:date}
  const {id:receipt}=await tool(key,'propose',req)
