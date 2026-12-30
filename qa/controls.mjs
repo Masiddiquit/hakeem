@@ -534,7 +534,7 @@ try{
  const record=async x=>tool(key,'record',x)
  const lateDate='2026-12-26',t=clock=>lateDate+'T'+clock
  const dayRead=async()=>tool(key,'recent_day',{date:lateDate})
- const trip={kind:'activity',type:'Travel',name:'To warehouse',date:lateDate,start:t('14:00'),end:t('16:00'),ref:'late-trip-1',revision:0}
+ const trip={kind:'activity',type:'Travel',reportedDeparture:t('14:00'),name:'To warehouse',date:lateDate,start:t('14:00'),end:t('16:00'),ref:'late-trip-1',revision:0}
  const direct=async (secret,op,p)=> (await globalThis.fetch(origin+'/rest/v1/rpc/hakeem_bridge',{
     headers:{'x-hakeem-key':secret},body:JSON.stringify({op,p})})).json()
  assert.equal(await direct(key,'smart',{enabled:true}),null)
@@ -550,6 +550,22 @@ try{
  assert.equal((await tool(key,'connection_check')).smart,true)
  assert.equal((await dayRead()).revision,0)
  const backfill={...trip,ref:'late-trip-2'}
+ const guessed={...trip,reportedDeparture:undefined,name:'Travel to Philadelphia',ref:'guessed-trip',start:t('14:56'),end:t('16:56')}
+ const draftCount=async()=> (await db.query("select jsonb_array_length(public.hakeem_bridge('list','{}')->'drafts') n")).rows[0].n
+ const countBefore=await draftCount()
+ for(const method of ['record','propose']){
+    for(const wakeBasis of [undefined,'inferred','morning_briefing']){
+      const refused=await tool(key,method,{kind:'wake',date:lateDate,start:t('07:00'),ref:'unsupported-wake',revision:0,wakeBasis})
+      assert.equal(refused.state,'not_saved')
+    }
+    for(const extra of [{},{reportedDeparture:t('13:00')},{reportedDurationMinutes:60},{reportedDurationMinutes:'120'}]){
+      const denied=await tool(key,method,{...guessed,...extra})
+      assert.equal(denied.state,'not_saved')
+      assert.match(denied.guidance,/check_in/)
+    }
+ }
+ assert.equal(await draftCount(),countBefore)
+ assert.equal((await dayRead()).missing,true)
  const malformed=await direct(key,'record',{ref:'malformed',revision:0,draft:{...trip,notes:'',category:'Travel',state:'Completed',body:{profile:'overwrite'}}})
  assert.equal(malformed.state,'pending')
  assert.equal((await dayRead()).missing,true)
@@ -570,16 +586,16 @@ try{
     assert.equal(r.state,'saved',JSON.stringify([data,r]))
     return r
  }
- await save({kind:'wake',start:t('08:00'),ref:'wake-up'})
+ await save({kind:'wake',wakeBasis:'owner_stated_when',start:t('08:00'),ref:'wake-up'})
  await save({kind:'activity',type:'Work',name:'Documentation',start:t('14:15'),end:t('15:15'),ref:'doc-update'})
  await save({kind:'activity',type:'Personal',name:'Personal call',start:t('15:00'),end:t('15:30'),ref:'personal-call'})
- const savedTrip=await save({...trip,revision:3,ref:'late-trip-3'})
+ const savedTrip=await save({...trip,reportedDeparture:undefined,reportedDurationMinutes:120,revision:3,ref:'late-trip-3'})
  const result=await dayRead()
  assert.match(result.summary,/Productive 45m · Personal & breaks 30m · Time travelled 2h/)
  assert.equal(result.items.at(-1).state,'Completed')
  for(const x of [{...trip,ref:'stale-retry'},{...trip,revision:4,name:'Another name',ref:'duplicate-trip'},
-    {...trip,revision:4,start:t('07:00'),ref:'outside-day'},
-    {...trip,revision:4,date,start:at('20:00'),end:at('21:00'),ref:'future-trip'}]){
+    {...trip,revision:4,start:t('07:00'),reportedDeparture:t('07:00'),ref:'outside-day'},
+    {...trip,revision:4,date,start:at('20:00'),end:at('21:00'),reportedDeparture:at('20:00'),ref:'future-trip'}]){
    const blocked=await record(x)
    assert.equal(blocked.state,'pending')
    await act('syncAgent');await act('inspectDraft|'+blocked.id);await act('discardDraft|'+blocked.id);await act('rejectDraft|'+blocked.id)
@@ -587,7 +603,7 @@ try{
  assert.equal((await dayRead()).revision,4)
  await undo(savedTrip.id)
  assert.equal((await dayRead()).items.length,2)
- const start=await save({kind:'activity',type:'Travel',name:'Warehouse',start:t('14:00'),ref:'open-trip'})
+ const start=await save({kind:'activity',type:'Travel',name:'Warehouse',start:t('14:00'),reportedDeparture:t('14:00'),ref:'open-trip'})
  await save({kind:'finish',end:t('16:00'),target:start.id,ref:'arrived-now'})
  assert.match((await dayRead()).summary,/Time travelled 2h/)
  await db.exec("set app.clock='2026-12-27 01:30:00'")
@@ -685,7 +701,7 @@ try{
  const discard=async id=>{await act('syncAgent');await act('inspectDraft|'+id);await act('discardDraft|'+id);await act('rejectDraft|'+id)}
  const noWake=await close('no-wake')
  assert.equal(noWake.state,'pending');assert((await pickup()).empty);await discard(noWake.id)
- const wakeResult=await record({kind:'wake',ref:'auto-wake',date:night,start:night+'T20:00',revision:0})
+ const wakeResult=await record({kind:'wake',wakeBasis:'owner_woke_now',ref:'auto-wake',date:night,start:night+'T20:00',revision:0})
  assert.equal(wakeResult.state,'saved')
  const workResult=await record({kind:'activity',ref:'auto-work',type:'Work',date:night,name:'Evening shift',notes:'secret detail',start:night+'T23:10',revision:1})
  assert.equal(workResult.state,'saved')
@@ -730,7 +746,12 @@ try{
  assert.equal((await cityTasks()).city,null)
  assert.equal((await arrival(ny)).state,'saved')
  const dayBeforeArrival=await dayRead()
- const afterArrival=await arrival(phl)
+ const probe=await arrival({verifyOnly:true})
+ assert.deepEqual(probe,{verification:'city-check-read-only-v1',city:'New York',changed:false})
+ assert.match(await arrival({...phl,verifyOnly:true}),/Nothing saved/)
+ assert.match(await arrival({...phl,verifyOnly:false}),/Nothing saved/)
+ assert.equal((await cityTasks()).city,'New York')
+ const afterArrival=await record({kind:'check_in',...phl})
  assert.equal(afterArrival.city,'Philadelphia')
  assert.equal(afterArrival.checkInConfirmed,true)
  assert.equal((await arrival(phl)).checkInConfirmed,true)
@@ -783,6 +804,7 @@ try{
  assert.equal(extra.state,'queued')
  await toggle('off')
  assert.match(await arrival({...ny,ref:'unapproved'}),/Smart approval is off/)
+ assert.match(await record({kind:'check_in',...phl,ref:'manual-only'}),/Smart approval is off/)
  assert.equal((await tool(key,'receipt',{id:extra.id})).state,'cancelled')
  await toggle('on')
  await act('linkService|hermes');await act('makeKey|hermes')
