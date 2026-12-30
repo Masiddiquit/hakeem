@@ -283,7 +283,7 @@ function tasksPage(){
 function settings(){
  const pictures=['System','Light','Dark'].map(x=>`<button data-act="theme|${x}" class="skin ${theme===x?'chosen':''}"><i class="${x}"></i><span>${x}${ic(theme===x?'circle-check':'circle')}</span></button>`).join('')
  return listPanel()+card('<h2>Appearance</h2><div class="skins">'+pictures+'</div>')+divider(group('Connections',[
- ['Personal Gmail','7 AM briefing & approved recaps','Set up','mail',0,preview?'connections':'linkService|mail'],['University email','School authorization required','Details','graduation-cap',1,'connections'],['Hermes',preview?'Sample only':statusLabel('hermes'),connectionAction('hermes'),'monitor',2,preview?'connections':'linkService|hermes'],['Daily report','Review and download your recap.','Open','moon',0,'nav|Reports']]),group('Your data',[...(preview?[]:[['Refresh records','Check for changes from another device','Refresh','history',0,'reload']]),
+ ['Personal Gmail','7 AM briefing & bedtime recaps','Set up','mail',0,preview?'connections':'linkService|mail'],['University email','School authorization required','Details','graduation-cap',1,'connections'],['Hermes',preview?'Sample only':statusLabel('hermes'),connectionAction('hermes'),'monitor',2,preview?'connections':'linkService|hermes'],['Daily report','Review and download your recap.','Open','moon',0,'nav|Reports']]),group('Your data',[...(preview?[]:[['Refresh records','Check for changes from another device','Refresh','history',0,'reload']]),
  ['Private profile','Only you can view your timeline','Account','user',0,'profile'],['Memory & history','View tracking rules and history','View','brain',1,'nav|Memory'],['Data portability','Download a personal backup','Export','download',2,'backup'],[preview?'Reset preview':'Sign out',preview?'Clear the temporary workspace':'Close this session',preview?'Reset':'Sign out','log-out',3,preview?'reset':'logout']]))
 }
 let integration=null,reviewing=null
@@ -318,7 +318,7 @@ function liveAssistant(){
  const setup=group('Private connections',[
    ['Hermes',statusLabel('hermes'),connectionAction('hermes'),'monitor',0,'linkService|hermes'],
    ['Personal email',statusLabel('mail'),connectionAction('mail'),'mail',1,'linkService|mail'],
-   ['Bedtime recap','Choose a closed day, then review the email.','Reports','moon',2,'nav|Reports']
+   ['Bedtime recap','View a closed day or review a summary manually.','Reports','moon',2,'nav|Reports']
  ])
  const history=[...integration?.mail||[],...integration?.requests||[]].sort((a,b)=>Date.parse(b.changed)-Date.parse(a.changed)).map(m=>'<p><b>'+esc(m.id.startsWith('report-')?'Requested report · '+m.id.slice(-6):m.id)+'</b><br>'+esc(({cancelled:'Cancelled',submitted:'Submitted to Google',queued:'Waiting for sender',claimed:'Delivery unverified · check Sent'})[m.state])+' · '+esc(local(Date.parse(m.changed)).replace('T',' '))+' ET</p>').join('')
  const readableSummary=s=>s.replace(/(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/g,(_,day,time)=>day+' '+clock('0000-00-00T'+time))
@@ -328,7 +328,7 @@ function liveAssistant(){
  const smart=integration?.links.hermes||saves?card(top('Smart approval'+(integration.smart?' · On':' · Off'),integration.links.hermes?btn('linkService|hermes','Manage','link'):'')+
    '<p>'+(integration.smart?'Clear reports can save immediately. Check your latest automatic saves here.':'Hermes requests go to review. Enable automatic saves in Manage Hermes.')+'</p>'+
    (saves?saves+'<small>Undo is available for the latest automatic save until that record changes. It cannot recall an email.</small>':'')):''
- return divider(feed,setup)+smart+card(top('Report history')+(history||'<p>No messages queued yet.</p>')+'<small>Morning briefing at 7 AM Eastern after setup. Bedtime email needs approval for each waking day.</small>')+
+ return divider(feed,setup)+smart+card(top('Report history')+(history||'<p>No messages queued yet.</p>')+'<small>Morning briefing at 7 AM Eastern after setup. With smart approval, a clear bedtime saved by Hermes queues one recap. Review other days in Reports.</small>')+
  note('Use a private Hermes chat. Try “I travelled from 8 AM to 4 PM and worked from 9 AM to noon.” Check both entries here. The trip keeps all eight hours.')
 }
 async function servicePanel(k){
@@ -336,9 +336,9 @@ async function servicePanel(k){
  const mail=k==='mail'
  const link=integration.links[k]
  openModal(serviceName(k),'<p>'+esc(statusLabel(k))+'</p>'+
-   (mail?'<p>Send only to <b>'+esc(integration.email)+'</b>. The latest Google script checks for requested reports and approved recaps about once a minute. It requests your morning briefing at 7 AM Eastern, with retries until noon. Timing can vary.</p><p>The briefing includes due and overdue task titles and yesterday’s totals. No inbox or calendar access.</p><p>'+ (integration.reports?'Your sender supports requested reports.':'To add requested reports, use the latest Google script. If already installed, replace the code in your existing project. Keep the same key and trigger.')+'</p>'+btn('mailScript','Get Google script','link'):
+   (mail?'<p>Send only to <b>'+esc(integration.email)+'</b>. The latest Google script checks for requested reports and daily recaps about once a minute. It requests your morning briefing at 7 AM Eastern, with retries until noon. Timing can vary.</p><p>The briefing includes due and overdue task titles and yesterday’s totals. No inbox or calendar access.</p><p>'+ (integration.reports?'Your sender supports requested reports.':'To add requested reports, use the latest Google script. If already installed, replace the code in your existing project. Keep the same key and trigger.')+'</p>'+btn('mailScript','Get Google script','link'):
      '<p>Hermes can read the last seven waking dates, including activity names, types and times. Task lookups include only lists you share in Tasks. It can submit drafts and check receipts. It cannot read notes or approve drafts.</p><p>Information used in chat may reach your chosen AI provider. Only connect a private agent.</p>'+
-     (link?'<h3>Smart approval · '+(integration.smart?'On':'Off')+'</h3><p>This key can '+(integration.smart?'':'be allowed to ')+'save activities, including late entries, start and finish timers, record wake and bedtime, add tasks and complete shared tasks. Bedtime closes running timers. With a compatible sender, this key can queue requested reports to your personal address. Turning this off cancels unclaimed requested reports. Corrections and bedtime emails still need review. Undo the last automatic save in Assistant.</p>'+btn('changeSmart|'+(integration.smart?'off':'on'),integration.smart?'Turn off smart approval':'Enable smart approval','main'):''))+
+     (link?'<h3>Smart approval · '+(integration.smart?'On':'Off')+'</h3><p>This key can '+(integration.smart?'':'be allowed to ')+'save activities, including late entries, start and finish timers, record wake and bedtime, add tasks and complete shared tasks. Bedtime closes running timers and queues one daily summary to your connected email. Unresolved drafts or conflicting times need review. This key can also queue requested reports with a compatible sender. Turning this off cancels unclaimed automatic recaps and requested reports. Corrections need review. Undo the last automatic save in Assistant.</p>'+btn('changeSmart|'+(integration.smart?'off':'on'),integration.smart?'Turn off smart approval':'Enable smart approval','main'):''))+
    '<p>'+(link?'Replacing this key stops the current connection.':'A private key will appear once. Never paste it into a chat.')+'</p><div class="actions">'+btn('makeKey|'+k,link?'Replace key':'Create private key','main')+(link?btn('stopKey|'+k,'Disconnect','bad'):'')+'</div>')
 }
 async function mailScript(){
@@ -398,7 +398,9 @@ async function previewMail(){
  render()
  if(!integration.links.mail?.seen)return servicePanel('mail')
  if(integration.drafts.some(x=>x.draft.date===date||x.draft.kind==='task'))throw Error('Review pending drafts in Assistant before sending.')
- const message=bedtimeText(day(),tasks(),getDay(nextDate(date,-1)))
+ const message=bedtimeText(day(),tasks(),getDay(nextDate(date,-1)),sharedNames())
+ const existing=integration.mail?.find(m=>m.id==='bedtime-'+date)
+ if(existing)return openModal('Bedtime summary','<p>'+({submitted:'Submitted to Google. Check your inbox.',claimed:'The sender picked this up. Check Sent for delivery status.',queued:'Your summary is queued for pickup.'}[existing.state]||'Check report history.')+'</p><p>Current recap</p><p class="draftText">'+esc(message)+'</p>')
  reviewing={date,message,revision:rev(date),settingsRevision:rev('tasks')}
  openModal('Review bedtime email','<b>To '+esc(integration.email)+'</b><p>Hakeem | Daily summary | '+date+'</p><p class="draftText">'+esc(message)+'</p>'+btn('queueMail','Approve & queue email','main'))
 }
@@ -582,7 +584,7 @@ function reviewDay(d) {
     const controls='<h2>From wake-up to bedtime</h2><div class="grid"><div><p>Wake · '+pretty(date)+'</p><b>'+(d.wake?clock(d.wake):'Missing · totals stay zero')+'</b></div><div><p>Sleep · '+pretty(d.sleep.slice(0,10))+'</p><b>'+clock(d.sleep)+'</b></div></div>'+
       '<form id="close"><h3>Finish open activities</h3>'+ (open.map(r=>'<div class="endrow">'+mark(catIcon(r),kindIndex(r))+field('finish-'+r.id,esc(r.name)+' · from '+clock(r.start),d.sleep,'datetime-local','required')+'</div>').join('')||'<p>No timers need closing.</p>')+
       '<h3>Gaps to review</h3><div id="gaps"></div>'+btn('reviseBounds','Edit wake-up or bedtime','link')+'</form>'+
-      '<div class="inset"><b>'+ic('mail')+'　Daily recap</b><p>After saving, open Reports to review your bedtime email. Closing a day never sends it.</p></div>'
+      '<div class="inset"><b>'+ic('mail')+'　Daily recap</b><p>After saving, open Reports to review your bedtime email. Closing here keeps email approval manual.</p></div>'
     const side='<h2>Ready to close?</h2><b>'+d.status+'</b><p>Approval will finish the open activities at the times you choose and save bedtime. Remaining gaps count as buffer.</p><div id="metrics"></div><button class="main" form="close">'+ic('check',18)+'　 Approve & close day</button>'
     workScreen('Close your day',dateLabel(date,false)+'    /    Review before saving',controls,side,'Going to bed past midnight?','The report belongs to the day you woke up. Choose tomorrow’s date for a bedtime after midnight.')
     const sync=()=>{

@@ -113,18 +113,33 @@ export function morningText({id,tasks,yesterday}){
   return ['Good morning · '+date,due.join('\n')||'No tasks scheduled today.',due.length?'Start with '+tasks[0].name+'.':'',
     'Yesterday · '+(yesterday?timeSummary(yesterday):'No day saved.'),'Saved tasks only. Calendar and mail were not checked.'].filter(Boolean).join('\n\n')
 }
-export function bedtimeText(d,tasks,prev){
+const reportDate=date=>new Date(date+'T12:00Z').toLocaleDateString('en-US',{timeZone:'UTC',month:'short',day:'numeric',year:'numeric'})
+export function bedtimeText(d,tasks,prev,sharedLists=[]){
   if(!d.wake||!d.sleep)throw Error('Set wake time and close this day first.')
-  const {runs}=totals(d)
-  const gaps=runs.filter(r=>r.k===4).map(r=>stamp(r.a)+' – '+stamp(r.b))
-  const events=d.items.slice().sort((a,b)=>(a.start||'').localeCompare(b.start||'')).map(r=>
-    (r.start?r.start+' – '+(r.end||'no end')+' · '+fmt(elapsed(r,d,minute(d.sleep))):'Untimed')+' · '+r.name+' · '+r.type+' · '+stateOf(r))
+  const {runs,awake,values}=totals(d)
+  const clock=time=>{
+    const date=time.slice(0,10), hour=Number(time.slice(11,13))
+    return (hour%12||12)+time.slice(13,16)+(hour<12?' AM':' PM')+(date===d.date?'':' on '+reportDate(date))
+  }
+  const span=(a,b)=>clock(a)+' – '+clock(b)
+  const gaps=runs.filter(r=>r.k===4).map(r=>span(stamp(r.a),stamp(r.b))+' · '+fmt(r.b-r.a))
+  const events=d.items.slice().sort((a,b)=>(a.start||'').localeCompare(b.start||'')).map(r=>{
+    const when=!r.start?'Untimed':r.end?span(r.start,r.end)+' · '+fmt(elapsed(r,d,minute(d.sleep)))+' elapsed':clock(r.start)+' · no end'
+    return when+'\n'+r.name+' · '+r.type+' · '+stateOf(r)
+  })
   const tomorrow=nextDate(d.date)
-  const open=tasks.filter(t=>!t.done&&t.due&&t.due<=tomorrow).map(t=>t.due+' · '+t.name)
+  const due=tasks.filter(t=>!t.done&&t.due&&t.due<=tomorrow).sort((a,b)=>a.due.localeCompare(b.due))
+    .map(t=>reportDate(t.due)+' · '+t.name)
+  const undated=tasks.filter(t=>!t.done&&!t.due&&sharedLists.includes(t.listName)).map(t=>t.listName+' · '+t.name)
   const finished=tasks.filter(t=>t.done&&t.completedOn===d.date).map(t=>t.name)
-  return ['Wake '+d.wake+' · Sleep '+d.sleep+' · '+d.status,
+  const section=(label,rows,empty)=>label+'\n'+(rows.length?rows.map(s=>'• '+s).join('\n'):empty)
+  return ['Daily summary · '+reportDate(d.date)+'\n'+d.status+' · Eastern time',
+    'Wake '+clock(d.wake)+'\nBedtime '+clock(d.sleep)+'\nAwake '+fmt(awake),
     prev?.sleep&&prev.sleep<d.wake?'Previous sleep '+fmt(minute(d.wake)-minute(prev.sleep)):'',
-    timeSummary(d),'Timeline\n'+(events.join('\n')||'No entries.'),'Gaps\n'+(gaps.join('\n')||'None.'),
-    'Tasks marked done this day\n'+(finished.join('\n')||'None with a recorded completion date.'),
-    'Open through '+tomorrow+'\n'+(open.join('\n')||'No tasks scheduled.')].filter(Boolean).join('\n\n')
+    'Time breakdown\n'+buckets.map((b,i)=>(i===0?'Productive after breaks':b)+' · '+fmt(values[i])).join('\n'),
+    'Timeline\n'+(events.join('\n\n')||'No entries.'),
+    section('Buffer time',gaps,'None.'),
+    section('Completed today',finished,'None recorded.'),
+    section('Due through '+reportDate(tomorrow),due,'No tasks due through this date.'),
+    undated.length?section('Open without a due date',undated):''].filter(Boolean).join('\n\n')
 }

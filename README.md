@@ -14,7 +14,7 @@ A private timeline for one person's waking day. Keep concurrent activities, look
 | History | Filter activity titles and notes by words, dates, time of day and type. Find the activity occupying a minute even if it started the night before. |
 | Reports | Download a daily CSV with totals, a standalone HTML report, or use the print dialog to save a PDF. History exports just the matching rows. |
 | Tasks | Review due and overdue tasks. Edit titles, due dates and notes and start a linked timer when ready. Completing a task does not create a time entry. |
-| Assistant | Review private Hermes proposals, manage automatic saves and set up the morning briefing and approved bedtime emails. |
+| Assistant | Review private Hermes proposals, manage automatic saves and set up the morning briefing and automatic or reviewed bedtime emails. |
 | Settings | Manage your name, categories, custom types and statuses. Follow the system appearance or switch themes. Export all saved records as private JSON. |
 
 This release uses New York time. It has no public registration, analytics, third-party scripts or built-in AI credentials. No one else's installation is required.

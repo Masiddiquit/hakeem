@@ -124,3 +124,16 @@ test('Late warehouse trip keeps the times reported, including when wake is added
  assert.equal(summary.awake,540)
  assert.equal(day.items[0].end,at('16:00'))
 })
+
+test('Daily recap displays net time, elapsed sessions, shared undated tasks and readable Eastern dates',()=>{
+ let d=plan(empty(date),{kind:'wake',start:at('11:00')})
+ d=plan(d,{kind:'activity',type:'Work',name:'Focus',start:at('12:00'),end:at('14:00')},'work')
+ d=plan(d,{kind:'activity',type:'Personal',name:'Lunch',start:at('13:00'),end:at('13:15')},'break')
+ d=plan(d,{kind:'sleep',end:at('20:44')})
+ const msg=bedtimeText(d,[{name:'Pack',listName:'Home',due:''},{name:'Hidden',listName:'Private',due:''},
+  {name:'Call',due:'2026-12-28'},{name:'Later',due:'2026-12-29'},{name:'Read',done:true,completedOn:date}],null,['Home'])
+ for(const line of ['Wake 11:00 AM','Bedtime 8:44 PM','Awake 9h 44m','Productive after breaks · 1h 45m',
+  '12:00 PM – 2:00 PM · 2h elapsed','Buffer · 7h 44m','Home · Pack','Call','Read'])assert(msg.includes(line))
+ assert.doesNotMatch(msg,/Hidden|Later|T\d\d:/)
+ assert.match(bedtimeText({...d,sleep:'2026-12-28T01:00'},[],null),/1:00 AM on Dec 28, 2026/)
+})
