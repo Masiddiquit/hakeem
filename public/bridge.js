@@ -143,3 +143,26 @@ export function bedtimeText(d,tasks,prev,sharedLists=[]){
     section('Due through '+reportDate(tomorrow),due,'No tasks due through this date.'),
     undated.length?section('Open without a due date',undated):''].filter(Boolean).join('\n\n')
 }
+
+// Place is independent of the date on the timeline. Match a whole city prefix,
+// including lists like New York Home and Philadelphia Warehouse.
+export function taskPlace(label=''){
+  const key=label.trim().toLowerCase().replace(/[.,]/g,'')
+  if(/^(new york( city)?|nyc|ny)(?:$|[ –—:/-])/.test(key))return 'New York'
+  if(/^(philadelphia|philly|phila)(?:$|[ –—:/-])/.test(key))return 'Philadelphia'
+  if(!key||key==='general'||key==='general tasks')return 'General'
+  return 'Other'
+}
+export function citySelection(rows,city,scope,day){
+  const here=scope==='here'
+  const localCity=here||scope==='local'?city:scope
+  const tasks=[],deadlines=[]
+  for(const task of rows){
+    if(task.done)continue
+    const place=taskPlace(task.listName)
+    if(scope==='all'||place===localCity||(here&&place==='General'))tasks.push(task)
+    else if(here&&place!=='Other'&&task.due&&task.due<=nextDate(day))deadlines.push(task)
+  }
+  const byDue=(a,b)=>(a.due||'9999-12-31').localeCompare(b.due||'9999-12-31')
+  return {tasks:tasks.sort(byDue),deadlines:deadlines.sort(byDue)}
+}

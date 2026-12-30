@@ -137,3 +137,22 @@ test('Daily recap displays net time, elapsed sessions, shared undated tasks and 
  assert.doesNotMatch(msg,/Hidden|Later|T\d\d:/)
  assert.match(bedtimeText({...d,sleep:'2026-12-28T01:00'},[],null),/1:00 AM on Dec 28, 2026/)
 })
+
+test('City views isolate visits, keep general work visible and flag deadlines elsewhere',async()=>{
+ const {citySelection,taskPlace}=await import('../public/bridge.js')
+ const day='2026-12-31', rows=[
+   ['New York Home',''],['Philadelphia Warehouse',''],['Philly','2027-01-01'],
+   ['General',''],['',''],['Unrelated',''],['Philadelphia','2027-01-02'],['NYC','',true]
+ ].map(([listName,due,done=false],id)=>({id,listName,due,done}))
+ const selected=(scope,city='New York')=>citySelection(rows,city,scope,day)
+ const ids=rows=>rows.map(r=>r.id)
+ assert.equal(taskPlace('New Yorker'),'Other')
+ assert.equal(taskPlace('Philly — work'),'Philadelphia')
+ assert.deepEqual(ids(selected('here').tasks),[0,3,4])
+ assert.deepEqual(ids(selected('here').deadlines),[2])
+ assert.deepEqual(ids(selected('local').tasks),[0])
+ assert.deepEqual(ids(selected('Philadelphia').tasks),[2,6,1])
+ assert.deepEqual(ids(selected('here','Philadelphia').tasks),[2,6,1,3,4])
+ assert.deepEqual(ids(selected('here',null).tasks),[3,4])
+ assert.equal(selected('all').tasks.length,7)
+})

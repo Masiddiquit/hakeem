@@ -45,7 +45,7 @@ export default async function handle(req, res) {
         }
         if (req.method==='POST' && req.body?.bridge){
             const {bridge:op,service,id}=req.body
-            if(!['pair','revoke','list','approve','discard','queue','smart','undo'].includes(op))
+            if(!['pair','revoke','list','approve','discard','queue','smart','undo','city','check_in'].includes(op))
                 return send(400,{error:'Unknown request.'})
             let p={}, secret
             if(op==='pair'||op==='revoke'){
@@ -63,6 +63,12 @@ export default async function handle(req, res) {
                 p={id,target,body,revision,settingsRevision}
             }
             if(op==='discard'||op==='undo')p={id}
+            if(op==='check_in'){
+                const {city,version,ref}=req.body
+                if(!['New York','Philadelphia'].includes(city)||!Number.isSafeInteger(version)||version<0||!usableId(ref))
+                    return send(400,{error:'Refresh and select a city.'})
+                p={city,version,ref}
+            }
             if(op==='smart')p={enabled:req.body.enabled,paired:req.body.paired}
             if(op==='queue'){
                 const {date,message,settingsRevision,revision}=req.body
@@ -71,6 +77,7 @@ export default async function handle(req, res) {
             }
             const data=await rpc(op,p,{Authorization:auth})
             if(!data)return send(409,{error:'Check the connection in Assistant.'})
+            if(data.conflict&&op==='check_in')return send(409,{error:'Your city changed elsewhere. Reopen the city picker to check it.'})
             if(data.conflict)return send(409,{error:'Records changed. Refresh in Assistant and review again.'})
             if(data.duplicate)return send(409,{error:'Already queued or sent. Check email history.'})
             return send(200,{...data,secret,email:owner.email?.toLowerCase()})

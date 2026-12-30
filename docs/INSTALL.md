@@ -14,7 +14,7 @@ Use a dedicated project for each owner. Never reuse another application's databa
 insert into public.hakeem_owner (uid) values ('YOUR_AUTH_USER_UUID');
 ~~~
 
-For the Assistant page, apply the [private assistant migration](../supabase/migrations/20261229011726_private_assistant_bridge.sql) once after the base schema. Then apply the [opt-in list migration](../supabase/migrations/20261229013105_opt_in_task_lists.sql) once. Apply the [smart approval migration](../supabase/migrations/20261229090800_smart_approval.sql) followed by the [automatic bedtime migration](../supabase/migrations/20261230015000_automatic_bedtime.sql) once each. See [connection instructions](INTEGRATIONS.md).
+For the Assistant page, apply the [private assistant migration](../supabase/migrations/20261229011726_private_assistant_bridge.sql) once after the base schema. Then apply the [opt-in list migration](../supabase/migrations/20261229013105_opt_in_task_lists.sql) once. Apply the [smart approval migration](../supabase/migrations/20261229090800_smart_approval.sql) followed by the [automatic bedtime migration](../supabase/migrations/20261230015000_automatic_bedtime.sql) once each. Finally apply the [city memory migration](../supabase/migrations/20261230212000_city_memory.sql). See [connection instructions](INTEGRATIONS.md).
 
 The single allowed row is the account binding. The app cannot register or replace an owner. Each record contains a date or the word `tasks`, a JSON body and an integer revision. Dates are waking dates. No sample rows are inserted.
 

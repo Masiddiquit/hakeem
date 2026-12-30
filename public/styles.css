@@ -492,3 +492,16 @@ input[type=datetime-local],input[type=date],input[type=time]{min-width:0;max-wid
 .page-Tasks .card{overflow-wrap:anywhere}
 label.remember{display:flex;align-items:center;gap:10px;color:var(--ink);cursor:pointer}
 label.remember input[type=checkbox]{width:20px;height:20px;margin:0;accent-color:var(--accent);flex:none}
+.cityStrip{display:flex;align-items:center;gap:12px;margin:0 0 18px;padding:11px 18px;background:var(--tint);border-radius:16px;color:var(--accent)}
+.cityStrip div{display:grid;gap:2px;flex:1}
+.cityStrip small{font-size:13px;color:var(--soft)}
+.cityStrip strong{font-size:17px;color:var(--ink)}
+.cityStrip .link{padding-inline:3px;flex:none}
+.cityOptions{display:flex;gap:10px;flex-wrap:wrap}
+.cityOptions button{display:flex;align-items:center;justify-content:center;gap:7px;flex:1;padding-inline:9px}
+.cityOptions .chosen{color:var(--accent);background:var(--tint);border-color:var(--accent)}
+.cityHistory{list-style:none;margin:0;padding:0;max-height:32vh;overflow:auto}
+.cityHistory li{border-top:1px solid var(--line);padding:10px 0}
+.cityHistory small{display:block;color:var(--soft);margin-top:3px}
+@media(max-width:440px){.cityStrip{padding:9px 12px;gap:8px}.cityStrip .link{font-size:14px}.cityStrip small{font-size:12px}}
+@media print{.cityStrip{display:none}}

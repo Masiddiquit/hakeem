@@ -22,6 +22,7 @@ await db.exec(read('supabase/migrations/20261229011726_private_assistant_bridge.
 await db.exec(read('supabase/migrations/20261229013105_opt_in_task_lists.sql'))
 await db.exec(read('supabase/migrations/20261229090800_smart_approval.sql').replaceAll("now() at time zone 'America/New_York'","coalesce(nullif(current_setting('app.clock',true),'')::timestamp,timestamp '2026-12-28 18:00:00')"))
 await db.exec(read('supabase/migrations/20261230015000_automatic_bedtime.sql'))
+await db.exec(read('supabase/migrations/20261230212000_city_memory.sql').replaceAll('clock_timestamp()', "timestamptz '2026-12-30 16:00:00-05'"))
 await db.exec(`insert into hakeem_owner values(true,'${uid}');
  set role authenticated; set app.test='${uid}';`)
 let unavailable=false,jar=new CookieJar(),refresh='',rotations=0
@@ -44,13 +45,13 @@ globalThis.fetch=async(url,opts)=>{
    refresh=crypto.randomUUID()
    return reply({user:{id:uid},access_token:session,refresh_token:refresh,expires_in:60})
  }
- if(path==='/rest/v1/rpc/hakeem_bridge'||path==='/rest/v1/rpc/hakeem_shared_tasks'){
+ if(path==='/rest/v1/rpc/hakeem_city'||path==='/rest/v1/rpc/hakeem_bridge'||path==='/rest/v1/rpc/hakeem_shared_tasks'){
    const key=opts.headers['x-hakeem-key']
    if(!key&&(!session||opts.headers.Authorization!=='Bearer '+session))return reply({},401)
    if(key)await db.exec("reset role;set role anon;set app.test=''")
    try{
      await db.query("select set_config('request.headers',$1,false)",[JSON.stringify({'x-hakeem-key':key})])
-     const row=path.endsWith('shared_tasks')?await db.query('select public.hakeem_shared_tasks($1) as val',[x.list_name]):await db.query("select public.hakeem_bridge($1,$2::jsonb) as val",[x.op,JSON.stringify(x.p)])
+     const row=path.endsWith('hakeem_city')?await db.query('select public.hakeem_city($1,$2::jsonb) as val',[x.op,JSON.stringify(x.p)]):path.endsWith('shared_tasks')?await db.query('select public.hakeem_shared_tasks($1) as val',[x.list_name]):await db.query("select public.hakeem_bridge($1,$2::jsonb) as val",[x.op,JSON.stringify(x.p)])
      return reply(row.rows[0].val)
    }catch(e){console.log(e.message,e.where);throw e}
    finally{if(key)await db.exec(`reset role;set role authenticated;set app.test='${uid}'`)}
@@ -470,7 +471,7 @@ try{
  assert.equal((await invoke('hk_'+'0'.repeat(64),{}))[0],401)
  assert.equal((await invoke(key,{jsonrpc:'2.0',id:2,method:'initialize'}))[1].result.serverInfo.name,'hakeem')
  const advertised=(await invoke(key,{jsonrpc:'2.0',id:3,method:'tools/list'}))[1].result.tools
- assert.equal(advertised.length,7)
+ assert.equal(advertised.length,9)
  assert.match(advertised.find(t=>t.name==='record').description,/pending task means saved and incomplete/)
  assert.match(advertised.find(t=>t.name==='propose').description,/Review drafts ONLY/)
  assert.equal((await tool(key,'connection_check')).connected,true)
@@ -714,9 +715,57 @@ try{
  assert.equal((await close('auto-night')).bedtimeEmail,'submitted')
  assert((await pickup()).empty)
  console.log('Smart bedtime, pending review, opt-out, undo, overnight, mail isolation and retry passed')
+ // Use different arrival dates from the timeline, as happens on a trip.
+ const ny={city:'New York',ref:'city-ny',at:'2026-12-25T08:10'}
+ const phl={city:'Philly',ref:'city-philly',at:'2026-12-26T09:20:00'}
+ const arrival=x=>tool(key,'check_in',x)
+ const cityTasks=scope=>tool(key,'city_tasks',{scope})
+ assert.equal((await cityTasks()).city,null)
+ assert.equal((await arrival(ny)).state,'saved')
+ assert.equal((await arrival(phl)).city,'Philadelphia')
+ assert.equal((await arrival({...ny,ref:'older-ny'})).state,'stale')
+ assert.equal((await arrival(ny)).state,'replayed')
+ assert.equal((await arrival({...ny,ref:'future-ny',at:'2098-06-01T01:00'})).state,undefined)
+ assert.equal((await cityTasks()).city,'Philadelphia')
+ assert.equal((await tool(key,'shared_tasks')).city,'Philadelphia')
+ assert.equal((await cityTasks()).history,undefined)
+ assert.equal((await db.query("select public.hakeem_city('city','{}') c")).rows[0].c.history.length,2)
+ const rawCity=async secret=>(await globalThis.fetch(origin+'/rest/v1/rpc/hakeem_city',{
+    headers:{'x-hakeem-key':secret},body:JSON.stringify({op:'city',p:{}})})).json()
+ assert.equal(await rawCity(mail),null)
+ assert.equal(await rawCity('hk_'+'e'.repeat(64)),null)
+ const fixtures=['New York Home','Philadelphia Warehouse','General','Philly Private'].map((listName,i)=>({
+   id:'fixture-'+i,name:'Example '+i,listName,notes:'Never in the reply',due:'',done:false
+ }))
+ const current=await body('tasks')
+ await db.query("update hakeem_records set revision=revision+1,body=$1 where id='tasks'",[
+   {...current,tasks:[...current.tasks,...fixtures],sharedTaskLists:fixtures.slice(0,3).map(t=>t.listName)}])
+ const selected=await cityTasks()
+ assert.deepEqual(selected.open.map(t=>t.name),['Example 1','Example 2'])
+ assert(!JSON.stringify(selected).includes('Private')&&!JSON.stringify(selected).includes('Never in the reply'))
+ assert.deepEqual((await cityTasks('New York')).open.map(t=>t.name),['Example 0'])
+ assert.equal((await cityTasks()).city,'Philadelphia')
+ await nav('Tasks')
+ assert.match(text(),/Example 1/);assert.match(text(),/Example 2/);assert.doesNotMatch(text(),/Example 0/)
+ await act('filterTasks|0');assert.match(text(),/Example 0/)
+ const phillyTab=[...doc.querySelectorAll('.taskLists button')].find(b=>b.textContent==='Philadelphia')
+ await click(phillyTab);assert.match(text(),/first task to Philadelphia/)
+ await act('newTask');assert.equal($('#task [name=listName]').value,'Philadelphia');await act('cancel')
+ await act('theme|Dark');await act('mobile');await act('showCity');assert.match(text(),/Recent check-ins/)
+ await act('cancel');await act('mobile');await act('theme|Light')
+ await act('filterTasks|here');await act('showCity');assert.match(text(),/Recent check-ins/)
+ await act('setCity|New York')
+ assert.match(text(),/Example 0/);assert.doesNotMatch(text(),/Example 1/)
+ assert.equal((await cityTasks()).city,'New York')
+ const oldVersion=(await db.query("select public.hakeem_city('check_in','{\"version\":0,\"ref\":\"oldtab\",\"city\":\"Philadelphia\"}') c")).rows[0].c
+ assert.equal(oldVersion.conflict,true)
+ boot();await settle();assert.equal($('.cityStrip strong').textContent,'New York')
+ await nav('Assistant')
+ console.log('City memory, fresh session, local lists, private tasks, stale tabs and delayed check-ins passed')
  const extra=await tool(key,'email_report',{ref:'extra-report',message:'Different report'})
  assert.equal(extra.state,'queued')
  await toggle('off')
+ assert.match(await arrival({...ny,ref:'unapproved'}),/Smart approval is off/)
  assert.equal((await tool(key,'receipt',{id:extra.id})).state,'cancelled')
  await toggle('on')
  await act('linkService|hermes');await act('makeKey|hermes')
@@ -740,10 +789,12 @@ try{
  assert.equal((await body('tasks')).profile,'QA Owner')
  await approve();assert.equal((await body('tasks')).profile,'Renewed')
  await db.exec(`set app.test='${other}'`)
+ assert.equal((await db.query("select public.hakeem_city('city','{}') c")).rows[0].c,null)
  assert.equal(await dbDay(),undefined)
  await assert.rejects(db.exec("INSERT INTO hakeem_records(id,body) VALUES ('tasks','[]')"),/row-level security/)
  await assert.rejects(db.exec("UPDATE hakeem_owner SET uid=auth.uid()"),/permission denied/)
  await db.exec('reset role; set role anon')
+ await assert.rejects(db.exec('select * from hakeem_private.city_events'),/permission denied/)
  await assert.rejects(db.exec('select * from hakeem_records'),/permission denied/)
  console.log('Backup, missing-day restore, conflict, pagination, logout, expiration and database isolation passed')
  console.log(routes.size,'owner action names and',forms.size,'owner forms')

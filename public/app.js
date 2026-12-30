@@ -1,4 +1,4 @@
-import {cleanDraft,proposal,describeDraft,bedtimeText} from './bridge.js'
+import {citySelection,cleanDraft,proposal,describeDraft,bedtimeText} from './bridge.js'
 import {overnight,away} from './time.js';
 import {shiftMonth,datesIn,windows,statusRange,weekday,summarize,combine,countTitles,hourTitles,checkLists,defaults,resolveDay} from './ledger.js';
 import {icons} from './icons.js';
@@ -80,6 +80,7 @@ async function load() {
             break;
     }
     records = new Map(all.map(r => [r.id, r]));
+    await refreshPlace()
     displayName=settingsBody().profile||displayName
     if(date===today())date=currentDay()
 }
@@ -207,6 +208,7 @@ function dashboard(d){
  const quick=activeControls(d)
  const recent=sorted(d).reverse().slice(0,4).map(r=>itemRow(r,d)).join('')
  return `<section class="hero"><div><div class="cap">TIME AWAKE</div><b>${total}</b><span>${title}</span></div>${end}</section>
+ ${cityStrip()}
  <section class="card glance">${top('Day at a glance',btn('nav|Timeline','View timeline','link'))}${bar}${axes(d,awake)}</section>
  ${quick?'<section class="card liveList"><h2>Open & pending</h2>'+quick+'</section>':''}
  <div class="split"><section class="card recent">${top('Recent activities',btn('nav|Timeline','See all','link'))}${recent||(d.wake?emptyView('No activities yet','Log your first activity.', 'add'):emptyView('Start a new day','Choose your waking time to begin.', 'bounds'))}</section>
@@ -262,22 +264,59 @@ function report(){
  const tomorrow=tasks().filter(t=>!t.done&&t.due===nextDate(date)).map(t=>esc(t.name)).join(' · ')
  return `<div class="recap"><div class="no-print"><h1>Your evening<br>recap</h1><p>${preview?'Design sample. No email will be sent.':'Review your waking day and download a copy.'}</p>${reportButtons(false)}${!preview&&d.sleep?btn('previewMail','Review bedtime email','link'):''}${btn('choose','Change day','link')}</div><section class="card email"><div class="flex">${brand}<small>${dateLabel(date).toUpperCase()}</small></div><div class="emailhero"><h2>Your day in review</h2>${d.status} · ${d.wake?clock(d.wake)+' to '+(d.sleep?timed(d.sleep):'open (partial)')+'   •   '+fmt(awake)+' awake':'Awaiting wake time'}</div>${bar}${totalCards(d)}<small>${helper(d)}</small><h2>Your timeline</h2>${lines}<h3>Tomorrow</h3><p>${tomorrow||'No planned tasks'}</p>${btn('nav|Timeline','Open my day in Hakeem','link')}</section></div>`
 }
-const taskLists=()=>[...new Set(tasks().map(t=>t.listName).filter(Boolean))]
+let placeRecord=null, hereMode=true
+const suggestedLists=['New York Home','Philadelphia','General']
+async function refreshPlace(){
+ if(preview)return
+ try{
+   const data=await bridgeCall('city')
+   if(data.city!==placeRecord?.city){hereMode=true;taskFilter=''}
+   placeRecord=data
+ }catch(e){
+   placeRecord=null
+   if(e.expired)throw e
+ }
+}
+function cityStrip(){
+ if(preview)return ''
+ const city=placeRecord?.city
+ const status=city?'Last confirmed city':placeRecord?'Where are you?':'City unavailable'
+ return '<section class="cityStrip no-print">'+ic('map-pin',20)+'<div><small>'+status+'</small><strong>'+esc(city||'Choose a city')+'</strong></div>'+
+   btn('showCity',city?'Change city':placeRecord?'Set city':'Retry','link')+'</section>'
+}
+async function pickCity(){
+ await refreshPlace()
+ if(!placeRecord)throw Error('Unable to load your city. Try again.')
+ render()
+ const rows=placeRecord.history.map(r=>{
+   const at=local(Date.parse(r.at))
+   return '<li><b>'+esc(r.city)+'</b> · '+({initial:'Initial choice',website:'Website',hermes:'Hermes'}[r.source]||'Check-in')+
+     '<small>'+pretty(at.slice(0,10))+' · '+clock(at)+' ET</small></li>'
+ }).join('')
+ openModal('Your city','<p>Hakeem remembers your last confirmed city until you change it. No GPS tracking. Your connected assistant can read this city and update it with Smart approval.</p>'+
+   '<div class="cityOptions">'+['New York','Philadelphia'].map(c=>btn('setCity|'+c,ic(c===placeRecord.city?'circle-check':'map-pin',17)+c,c===placeRecord.city?'chosen':'')).join('')+'</div>'+
+   '<h3>Recent check-ins</h3>'+(rows?'<ol class="cityHistory">'+rows+'</ol>':'<p>No check-ins yet.</p>'))
+}
+const taskLists=()=>[...new Set([...tasks().map(t=>t.listName).filter(Boolean),...(placeRecord?.city?suggestedLists:[])])]
 let taskFilter=''
 function tasksPage(){
  const names=taskLists()
  if(!names.includes(taskFilter))taskFilter=''
- const subset=tasks().filter(t=>!taskFilter||t.listName===taskFilter)
+ const here=!!placeRecord?.city&&hereMode
+ const relevant=here?citySelection(tasks(),placeRecord.city,'here',today()):null
+ const subset=here?relevant.tasks:tasks().filter(t=>!taskFilter||t.listName===taskFilter)
  const count=subset.filter(t=>!t.done).length
  const shared=sharedNames().includes(taskFilter)
- const title=taskFilter?esc(taskFilter):'All tasks'
- const choices=names.length?card(top('Task lists',btn('newTask','+ Add task','link'))+
-   '<div class="taskLists">'+['',...names].map((n,i)=>btn('filterTasks|'+i,n?esc(n):'All tasks',taskFilter===n?'main':'')).join('')+'</div>'+
-   (taskFilter?'<div class="flex"><p>'+count+' left · '+(subset.length-count)+' done · '+(shared?'Shared with Hermes':'Private')+'</p>'+btn('taskAccess',shared?'Stop sharing':'Share with Hermes','link')+'</div>':'<small>Choose a list to see what remains or manage sharing.</small>')):''
+ const title=here?esc(placeRecord.city)+' + General':taskFilter?esc(taskFilter):'All tasks'
+ const choices=names.length||placeRecord?.city?card(top('Task lists',btn('newTask','+ Add task','link'))+
+   '<div class="taskLists">'+(placeRecord?.city?btn('filterTasks|here','Here + General',here?'main':''):'')+
+   ['',...names].map((n,i)=>btn('filterTasks|'+i,n?esc(n):'All tasks',!here&&taskFilter===n?'main':'')).join('')+'</div>'+
+   (taskFilter&&!subset.length?'<small>Add your first task to '+esc(taskFilter)+'. You can then choose to share the list with Hermes.</small>':taskFilter?'<div class="flex"><p>'+count+' left · '+(subset.length-count)+' done · '+(shared?'Shared with Hermes':'Private')+'</p>'+btn('taskAccess',shared?'Stop sharing':'Share with Hermes','link')+'</div>':here?'<small>Open tasks for '+esc(placeRecord.city)+' and General, including unfiled tasks. Only shared lists appear in Hermes.</small>':'<small>Choose a list to see what remains or manage sharing.</small>')):''
  const list=subset.slice().sort((a,b)=>Number(a.done)-Number(b.done)).map(r=>[r.name,(r.listName&&!taskFilter?r.listName+' · ':'')+(r.done?'Completed':r.due?pretty(r.due):'No due date'),r.done?'Done':r.due===nextDate(today())?'Tomorrow':'Open',r.done?'circle-check':/call/i.test(r.name)?'phone':/assign/i.test(r.name)?'graduation-cap':'package',r.done?-1:0,'taskDetail|'+r.id])
  const due=subset.filter(r=>!r.done&&r.due&&r.due<=today()).sort((a,b)=>a.due.localeCompare(b.due))
  const brief=card(top('Today & overdue',choices?'':btn('newTask','+ Add task','link'))+(due.map(t=>actionRow(t.name,t.due<today()?'Overdue · '+pretty(t.due):'Today',t.notes?'View notes':'Review','calendar',t.due<today()?3:0,'taskDetail|'+t.id)).join('')||'<p>No tasks scheduled today.</p>')+'<small>Saved tasks only · '+pretty(today())+' · Eastern time</small>')
- return choices+brief+divider(list.length?group(title,list):card(emptyView('No tasks yet','Add a task with an optional due date.','newTask')),group('Personal tools',[
+ const alerts=relevant?.deadlines.length?group('Other city · due by tomorrow',relevant.deadlines.map(t=>[t.name,t.listName+' · '+pretty(t.due),'Review','calendar',3,'taskDetail|'+t.id])):''
+ return cityStrip()+choices+alerts+brief+divider(list.length?group(title,list):card(emptyView(here?'No open tasks here':'No tasks yet',here?'Choose All tasks to see every list.':'Add a task with an optional due date.','newTask')),group('Personal tools',[
  ['Calendar','Meetings and classes','Details','calendar',1,'connections'],['Expenses','Find receipts in your notes','Search','wallet',2,'findNotes|receipt'],['Daily activities','Prayer, health and exercise','Open','heart',3,'nav|Timeline'],['Search activity notes','Find names and descriptions','Search','files',0,'findNotes|']]))+note('Adding a due date leaves the activity timeline unchanged. Open a task and select Start timer when you begin. Finish the timer and mark the commitment complete separately.')
 }
 function settings(){
@@ -337,7 +376,7 @@ async function servicePanel(k){
  const link=integration.links[k]
  openModal(serviceName(k),'<p>'+esc(statusLabel(k))+'</p>'+
    (mail?'<p>Send only to <b>'+esc(integration.email)+'</b>. The latest Google script checks for requested reports and daily recaps about once a minute. It requests your morning briefing at 7 AM Eastern, with retries until noon. Timing can vary.</p><p>The briefing includes due and overdue task titles and yesterday’s totals. No inbox or calendar access.</p><p>'+ (integration.reports?'Your sender supports requested reports.':'To add requested reports, use the latest Google script. If already installed, replace the code in your existing project. Keep the same key and trigger.')+'</p>'+btn('mailScript','Get Google script','link'):
-     '<p>Hermes can read the last seven waking dates, including activity names, types and times. Task lookups include only lists you share in Tasks. It can submit drafts and check receipts. It cannot read notes or approve drafts.</p><p>Information used in chat may reach your chosen AI provider. Only connect a private agent.</p>'+
+     '<p>Hermes can read your last confirmed city and update it with Smart approval. It can read the last seven waking dates, including activity names, types and times. Task lookups include only lists you share in Tasks. It can submit drafts and check receipts. It cannot read notes or approve drafts.</p><p>Information used in chat may reach your chosen AI provider. Only connect a private agent.</p>'+
      (link?'<h3>Smart approval · '+(integration.smart?'On':'Off')+'</h3><p>This key can '+(integration.smart?'':'be allowed to ')+'save activities, including late entries, start and finish timers, record wake and bedtime, add tasks and complete shared tasks. Bedtime closes running timers and queues one daily summary to your connected email. Unresolved drafts or conflicting times need review. This key can also queue requested reports with a compatible sender. Turning this off cancels unclaimed automatic recaps and requested reports. Corrections need review. Undo the last automatic save in Assistant.</p>'+btn('changeSmart|'+(integration.smart?'off':'on'),integration.smart?'Turn off smart approval':'Enable smart approval','main'):''))+
    '<p>'+(link?'Replacing this key stops the current connection.':'A private key will appear once. Never paste it into a chat.')+'</p><div class="actions">'+btn('makeKey|'+k,link?'Replace key':'Create private key','main')+(link?btn('stopKey|'+k,'Disconnect','bad'):'')+'</div>')
 }
@@ -434,7 +473,7 @@ function render(){
  const liveHeading=+local().slice(11,13)
  const greet=preview?'evening':liveHeading<12?'morning':liveHeading<18?'afternoon':'evening'
  const titles={
- Today:[date===today()?'Good '+greet+', '+who():'Day overview',dateLabel(date)+'    /    New York'],
+ Today:[date===today()?'Good '+greet+', '+who():'Day overview',dateLabel(date)+'    /    Eastern time'],
  Timeline:['Timeline',dayname+'    /    '+dateStatus(d)+'    /    Eastern time','Log activity'],
  Dashboard:['Dashboard','Explore your hours and activity history.','Open timeline','nav|Timeline','align-start-vertical'],
  History:['History','Browse your waking days, including overnight entries.','Import data','nav|Import data','download'],
@@ -450,12 +489,12 @@ function render(){
  const [title,subtitle,call='Add activity',target='add',glyph='plus']=titles[view]
  const menu=nav.map(([name,im],i)=>{
   const label=({0:'MY DAY',6:'PERSONAL',9:'ACCOUNT'})[i]
-  const counter=name==='Tasks'?'<b>'+tasks().filter(t=>!t.done).length+'</b>':''
+  const counter=name==='Tasks'?'<b>'+(placeRecord?.city?citySelection(tasks(),placeRecord.city,'here',today()).tasks.length:tasks().filter(t=>!t.done).length)+'</b>':''
   return (label?'<div class="cap">'+label+'</div>':'')+btn('nav|'+name,ic(im,21)+name+counter,(view===name||view==='Search'&&name==='History')?'active':'')
  }).join('')
  const controls=ib('nav|Search','search','Search history')+ib('theme|'+(dark()?'Light':'Dark'),dark()?'sun':'moon','Change appearance')+ib('nav|Tasks','bell','Tasks')+big(target,call,glyph)
  const profile='<button data-act="profile" class="profile"><i>'+esc(initials())+'</i><span>'+who()+'<small>Personal space</small></span></button>'
- const displayDate=view==='Today'?dayname+'<span class="extraDate">, '+date.slice(0,4)+'    /    New York</span>':subtitle
+ const displayDate=view==='Today'?dayname+'<span class="extraDate">, '+date.slice(0,4)+'    /    Eastern time</span>':subtitle
  const dateControl=['Today','Timeline','Reports'].includes(view)?btn('choose',displayDate,'subtitle'):'<span class="subtitle">'+subtitle+'</span>'
  const small=(document.body.classList.contains('phoneMode')?btn('mobile','← Exit phone preview','link'):btn('menu',brand,'flat'))+ib('theme|'+(dark()?'Light':'Dark'),dark()?'sun':'moon','Change theme')+ib('nav|Tasks','bell','Upcoming tasks')
  const mobileAction=['Dashboard','History','Search','Reports','Inbox','Memory','Assistant'].includes(view)?'<div class="mobile no-print">'+btn(target,call,'link')+'</div>':''
@@ -723,6 +762,8 @@ async function action(value) {
         case 'nav':
             modal.close();
             document.documentElement.scrollTop=0;
+            if(!preview&&a==='Tasks'){await load();if(view!=='Tasks'&&placeRecord?.city){hereMode=true;taskFilter=''}}
+            if(!preview&&a==='Today')await refreshPlace()
             view = a;
             if (a==='Assistant'&&!preview){render();await loadAssistant()}
             if (a === 'Today'){
@@ -791,9 +832,18 @@ async function action(value) {
             appearance();
             render();
             break;
-        case 'filterTasks':taskFilter=taskLists()[Number(a)-1]||'';render();break
+        case 'showCity':await pickCity();break
+        case 'setCity':{
+            const data=await bridgeCall('check_in',{city:a,version:placeRecord.version,ref:newId()})
+            placeRecord=data
+            taskFilter='';hereMode=true
+            modal.close();render()
+            say('Current city saved · '+data.city)
+            break
+        }
+        case 'filterTasks':hereMode=a==='here';taskFilter=taskLists()[Number(a)-1]||'';render();break
         case 'taskAccess':{
-            if(!taskLists().includes(taskFilter))throw Error('Select a named list first.')
+            if(!tasks().some(t=>t.listName===taskFilter))throw Error('Select a named list first.')
             const visible=sharedNames(),shared=visible.includes(taskFilter)
             const sharedTaskLists=shared?visible.filter(n=>n!==taskFilter):[...visible,taskFilter]
             review(shared?'Stop sharing this list?':'Share with Hermes?',{...settingsBody(),sharedTaskLists},
@@ -804,7 +854,7 @@ async function action(value) {
             const t=k==='editTask'?tasks().find(t=>t.id===a):null
             openModal(t?'Edit task':'Personal task','<form id="task" class="stack">'+
               (t?field('taskId','',t.id,'hidden'):'')+field('name','Name',t?.name,'text','required maxlength="200"')+
-              field('listName','List or place (optional)',t?t.listName:taskFilter,'text','list="savedLists" maxlength="80" placeholder="Home, next visit or meeting"')+'<datalist id="savedLists">'+taskLists().map(n=>'<option value="'+esc(n)+'"></option>').join('')+'</datalist>'+
+              field('listName','List or place (optional)',t?t.listName:taskFilter,'text','list="savedLists" maxlength="80" placeholder="Home, next visit or meeting"')+'<datalist id="savedLists">'+[...new Set([...taskLists(),...suggestedLists])].map(n=>'<option value="'+esc(n)+'"></option>').join('')+'</datalist>'+
               field('due','Due date',t?.due,'date')+'<label>Notes<textarea name="notes" maxlength="3000">'+esc(t?.notes)+'</textarea></label>'+submit('Review')+'</form>')
             break
         }
@@ -822,7 +872,7 @@ async function action(value) {
         case 'logout': {modal.close();rangeDraft=[];savedEditor=null;date=today();view='Today';
             try{localStorage.setItem('hk-signout',String(Date.now()))}catch{}
             const done = api('POST', { logout: true });
-            signedIn=false;integration=null;reviewing=null;taskFilter='';
+            signedIn=false;integration=null;reviewing=null;taskFilter='';placeRecord=null;hereMode=true;
             displayName='Owner';annual=false;document.body.classList.remove('phoneMode');
             records.clear();
             pending = null;
