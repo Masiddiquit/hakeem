@@ -1,4 +1,4 @@
-import {citySelection,cleanDraft,proposal,describeDraft,bedtimeText} from './bridge.js'
+import {namedLists,newList,changeList,withTasks,citySelection,cleanDraft,proposal,describeDraft,bedtimeText} from './bridge.js'
 import {overnight,away} from './time.js';
 import {shiftMonth,datesIn,windows,statusRange,weekday,summarize,combine,countTitles,hourTitles,checkLists,defaults,resolveDay} from './ledger.js';
 import {icons} from './icons.js';
@@ -54,8 +54,9 @@ const problem = e => {
  $('#error').textContent=e.message
  $('#error').scrollIntoView?.({block:'nearest'})
 }
+const agentBrowser=!preview&&new URLSearchParams(location.search).get('hermes')==='1'
 async function api(method, body, suffix = '') {
-    const headers = { 'Content-Type':'application/json', 'X-Hakeem-Client':'web' }
+    const headers = { 'Content-Type':'application/json', 'X-Hakeem-Client':agentBrowser?'hermes-browser':'web' }
     if(body?.activate && invitation)headers.Authorization='Bearer '+invitation
     const request=()=>fetch('/api/records'+suffix,{method,cache:'no-store',credentials:'same-origin',headers,body:body&&JSON.stringify(body)})
     // One tab at a time can rotate the browser's shared refresh cookie.
@@ -95,8 +96,7 @@ function login(){
  if(params.get('error'))say('This invitation cannot be used. Request a new link.')
 }
 async function save(id, body, quiet=false) {
-    if(id==='tasks' && Array.isArray(body))body={...settingsBody(),tasks:body}
-    if(id==='tasks'&&body.sharedTaskLists)body={...body,sharedTaskLists:body.sharedTaskLists.filter(list=>body.tasks.some(t=>t.listName===list))}
+    if(id==='tasks' && Array.isArray(body))body=withTasks(settingsBody(),body)
     const revision = records.get(id)?.revision || 0;
     const row = preview ? { id, body, revision: revision + 1 } : await api('POST', { id, body, revision });
     records.set(id, {id:row.id,body:row.body,revision:row.revision});
@@ -297,7 +297,7 @@ async function pickCity(){
    '<div class="cityOptions">'+['New York','Philadelphia'].map(c=>btn('setCity|'+c,ic(c===placeRecord.city?'circle-check':'map-pin',17)+c,c===placeRecord.city?'chosen':'')).join('')+'</div>'+
    '<h3>Recent check-ins</h3>'+(rows?'<ol class="cityHistory">'+rows+'</ol>':'<p>No check-ins yet.</p>'))
 }
-const taskLists=()=>[...new Set([...tasks().map(t=>t.listName).filter(Boolean),...(placeRecord?.city?suggestedLists:[])])]
+const taskLists=()=>namedLists({tasks:tasks(),taskListNames:records.get('tasks')?.body?.taskListNames,sharedTaskLists:sharedNames()})
 let taskFilter=''
 function tasksPage(){
  const names=taskLists()
@@ -306,15 +306,17 @@ function tasksPage(){
  const relevant=here?citySelection(tasks(),placeRecord.city,'here',today()):null
  const subset=here?relevant.tasks:tasks().filter(t=>!taskFilter||t.listName===taskFilter)
  const count=subset.filter(t=>!t.done).length
- const shared=sharedNames().includes(taskFilter)
+ const full=!!integration?.websiteAccess, shared=full||sharedNames().includes(taskFilter)
  const title=here?esc(placeRecord.city)+' + General':taskFilter?esc(taskFilter):'All tasks'
- const choices=names.length||placeRecord?.city?card(top('Task lists',btn('newTask','+ Add task','link'))+
+ const choices=card(top('Task lists',btn('newList','+ New list','link'))+
    '<div class="taskLists">'+(placeRecord?.city?btn('filterTasks|here','Here + General',here?'main':''):'')+
    ['',...names].map((n,i)=>btn('filterTasks|'+i,n?esc(n):'All tasks',!here&&taskFilter===n?'main':'')).join('')+'</div>'+
-   (taskFilter&&!subset.length?'<small>Add your first task to '+esc(taskFilter)+'. You can then choose to share the list with Hermes.</small>':taskFilter?'<div class="flex"><p>'+count+' left · '+(subset.length-count)+' done · '+(shared?'Shared with Hermes':'Private')+'</p>'+btn('taskAccess',shared?'Stop sharing':'Share with Hermes','link')+'</div>':here?'<small>Open tasks for '+esc(placeRecord.city)+' and General, including unfiled tasks. Only shared lists appear in Hermes.</small>':'<small>Choose a list to see what remains or manage sharing.</small>')):''
+   (taskFilter?'<div class="flex"><p>'+count+' left · '+(subset.length-count)+' done · '+(shared?'Shared with Hermes':'Excluded from limited sharing')+'</p>'+btn('manageList','Manage list','link')+'</div>'+
+     '<div class="taskLists">'+btn('newTask','+ Add task','link')+(full?'':btn('taskAccess',shared?'Stop sharing':'Share with Hermes','link'))+'</div>':
+     '<small>'+(here?'Open tasks for '+esc(placeRecord.city)+' and General, including unfiled tasks. ':'')+(full?'Hermes has access to all lists, unfiled tasks and notes.':'New lists are shared with Hermes by default. Manage access in Assistant.')+'</small>'))
  const list=subset.slice().sort((a,b)=>Number(a.done)-Number(b.done)).map(r=>[r.name,(r.listName&&!taskFilter?r.listName+' · ':'')+(r.done?'Completed':r.due?pretty(r.due):'No due date'),r.done?'Done':r.due===nextDate(today())?'Tomorrow':'Open',r.done?'circle-check':/call/i.test(r.name)?'phone':/assign/i.test(r.name)?'graduation-cap':'package',r.done?-1:0,'taskDetail|'+r.id])
  const due=subset.filter(r=>!r.done&&r.due&&r.due<=today()).sort((a,b)=>a.due.localeCompare(b.due))
- const brief=card(top('Today & overdue',choices?'':btn('newTask','+ Add task','link'))+(due.map(t=>actionRow(t.name,t.due<today()?'Overdue · '+pretty(t.due):'Today',t.notes?'View notes':'Review','calendar',t.due<today()?3:0,'taskDetail|'+t.id)).join('')||'<p>No tasks scheduled today.</p>')+'<small>Saved tasks only · '+pretty(today())+' · Eastern time</small>')
+ const brief=card(top('Today & overdue',taskFilter?'':btn('newTask','+ Add task','link'))+(due.map(t=>actionRow(t.name,t.due<today()?'Overdue · '+pretty(t.due):'Today',t.notes?'View notes':'Review','calendar',t.due<today()?3:0,'taskDetail|'+t.id)).join('')||'<p>No tasks scheduled today.</p>')+'<small>Saved tasks only · '+pretty(today())+' · Eastern time</small>')
  const alerts=relevant?.deadlines.length?group('Other city · due by tomorrow',relevant.deadlines.map(t=>[t.name,t.listName+' · '+pretty(t.due),'Review','calendar',3,'taskDetail|'+t.id])):''
  return cityStrip()+choices+alerts+brief+divider(list.length?group(title,list):card(emptyView(here?'No open tasks here':'No tasks yet',here?'Choose All tasks to see every list.':'Add a task with an optional due date.','newTask')),group('Personal tools',[
  ['Calendar','Meetings and classes','Details','calendar',1,'connections'],['Expenses','Find receipts in your notes','Search','wallet',2,'findNotes|receipt'],['Daily activities','Prayer, health and exercise','Open','heart',3,'nav|Timeline'],['Search activity notes','Find names and descriptions','Search','files',0,'findNotes|']]))+note('Adding a due date leaves the activity timeline unchanged. Open a task and select Start timer when you begin. Finish the timer and mark the commitment complete separately.')
@@ -323,10 +325,16 @@ function settings(){
  const pictures=['System','Light','Dark'].map(x=>`<button data-act="theme|${x}" class="skin ${theme===x?'chosen':''}"><i class="${x}"></i><span>${x}${ic(theme===x?'circle-check':'circle')}</span></button>`).join('')
  return listPanel()+card('<h2>Appearance</h2><div class="skins">'+pictures+'</div>')+divider(group('Connections',[
  ['Personal Gmail','7 AM briefing & bedtime recaps','Set up','mail',0,preview?'connections':'linkService|mail'],['University email','School authorization required','Details','graduation-cap',1,'connections'],['Hermes',preview?'Sample only':statusLabel('hermes'),connectionAction('hermes'),'monitor',2,preview?'connections':'linkService|hermes'],['Daily report','Review and download your recap.','Open','moon',0,'nav|Reports']]),group('Your data',[...(preview?[]:[['Refresh records','Check for changes from another device','Refresh','history',0,'reload']]),
- ['Private profile','Only you can view your timeline','Account','user',0,'profile'],['Memory & history','View tracking rules and history','View','brain',1,'nav|Memory'],['Data portability','Download a personal backup','Export','download',2,'backup'],[preview?'Reset preview':'Sign out',preview?'Clear the temporary workspace':'Close this session',preview?'Reset':'Sign out','log-out',3,preview?'reset':'logout']]))
+ ['Private profile','Manage your name and preferences','Account','user',0,'profile'],['Memory & history','View tracking rules and history','View','brain',1,'nav|Memory'],['Data portability','Download a personal backup','Export','download',2,'backup'],[preview?'Reset preview':'Sign out',preview?'Clear the temporary workspace':'Close this session',preview?'Reset':'Sign out','log-out',3,preview?'reset':'logout']]))
 }
 let integration=null,reviewing=null
-const bridgeCall=(bridge,args={})=>api('POST',{bridge,...args})
+const bridgeCall=async(bridge,args={})=>{
+ const r=await api('POST',{bridge,...args})
+ if(agentBrowser&&r.ok&&(['smart','website_access'].includes(bridge)||(bridge==='revoke'&&args.service==='hermes'))){
+   location.reload()
+ }
+ return r
+}
 const rev=id=>records.get(id)?.revision||0
 const serviceName=k=>k==='mail'?'Personal email':'Hermes'
 const connectionAction=k=>integration?.links[k]?'Manage':'Set up'
@@ -346,7 +354,7 @@ function liveAssistant(){
  const rows=list.map(({draft,id})=>{
    try{
      const x=cleanDraft(draft)
-     const title=x.items?.length===1?x.items[0].name:x.items?'New checklist':x.completeIds?'Complete tasks':x.name||x.kind
+     const title=x.action?x.action.replace('_',' '):x.items?.length===1?x.items[0].name:x.items?'New checklist':x.completeIds?'Complete tasks':x.name||x.kind
      return [title,describeDraft(x),'Review','list-checks',0,'inspectDraft|'+id]
    }
    catch{return ['Unreadable draft','Request a corrected draft','Discard','list-checks',3,'discardDraft|'+id]}
@@ -376,8 +384,8 @@ async function servicePanel(k){
  const link=integration.links[k]
  openModal(serviceName(k),'<p>'+esc(statusLabel(k))+'</p>'+
    (mail?'<p>Send only to <b>'+esc(integration.email)+'</b>. The latest Google script checks for requested reports and daily recaps about once a minute. It requests your morning briefing at 7 AM Eastern, with retries until noon. Timing can vary.</p><p>The briefing includes due and overdue task titles and yesterday’s totals. No inbox or calendar access.</p><p>'+ (integration.reports?'Your sender supports requested reports.':'To add requested reports, use the latest Google script. If already installed, replace the code in your existing project. Keep the same key and trigger.')+'</p>'+btn('mailScript','Get Google script','link'):
-     '<p>Hermes can read your last confirmed city and update it with Smart approval. It can read the last seven waking dates, including activity names, types and times. Task lookups include only lists you share in Tasks. It can submit drafts and check receipts. It cannot read notes or approve drafts.</p><p>Information used in chat may reach your chosen AI provider. Only connect a private agent.</p>'+
-     (link?'<h3>Smart approval · '+(integration.smart?'On':'Off')+'</h3><p>This key can '+(integration.smart?'':'be allowed to ')+'save activities, including late entries, start and finish timers, record wake and bedtime, add tasks and complete shared tasks. Bedtime closes running timers and queues one daily summary to your connected email. Unresolved drafts or conflicting times need review. This key can also queue requested reports with a compatible sender. Turning this off cancels unclaimed automatic recaps and requested reports. Corrections need review. Undo the last automatic save in Assistant.</p>'+btn('changeSmart|'+(integration.smart?'off':'on'),integration.smart?'Turn off smart approval':'Enable smart approval','main'):''))+
+     '<p>With limited access, Hermes can read your last confirmed city and update it with Smart approval. It can read the last seven waking dates, including activity names, types and times. New task lists are shared automatically, including empty lists. In Tasks, select Stop sharing to make a list private. Task notes stay private. It can submit drafts and check receipts. It cannot read notes or approve drafts.</p><p>Information used in chat may reach your chosen AI provider. Only connect a private agent.</p>'+
+     (link?'<h3>Website data access · '+(integration.websiteAccess?'On':'Off')+'</h3><p>Includes all dates, notes, tasks, even unfiled items and lists excluded from limited sharing, reports, draft history, profile and labels. Your AI provider may receive these details. Smart approval allows direct edits and deletions. With Smart approval on, Hermes can also open the website in a 15-minute browser session, edit records and approve drafts on your instruction. This includes connection management and replacing keys. Switching off website access ends browser sessions.</p>'+btn('changeWebsite|'+(integration.websiteAccess?'off':'on'),integration.websiteAccess?'Return to limited sharing':'Allow all website data',integration.websiteAccess?'bad':'main')+'<h3>Smart approval · '+(integration.smart?'On':'Off')+'</h3><p>This key can '+(integration.smart?'':'be allowed to ')+'save activities, including late entries, start and finish timers, record wake and bedtime, add tasks and complete shared tasks. Bedtime closes running timers and queues one daily summary to your connected email. Unresolved drafts or conflicting times need review. This key can also queue requested reports with a compatible sender. Turning this off cancels unclaimed automatic recaps and requested reports. With website access on, Hermes can also make corrections and manage lists. Undo the last automatic save in Assistant.</p>'+btn('changeSmart|'+(integration.smart?'off':'on'),integration.smart?'Turn off smart approval':'Enable smart approval','main'):''))+
    '<p>'+(link?'Replacing this key stops the current connection.':'A private key will appear once. Never paste it into a chat.')+'</p><div class="actions">'+btn('makeKey|'+k,link?'Replace key':'Create private key','main')+(link?btn('stopKey|'+k,'Disconnect','bad'):'')+'</div>')
 }
 async function mailScript(){
@@ -408,7 +416,7 @@ async function inspectDraft(id){
  const {draft}=entry
  try{
     if(draft.kind==='wake'&&days().some(d=>d.date<draft.date&&d.items.some(running)))throw Error('An older timer is still running. Finish it before approving a new wake time.')
-    const plan=proposal(draft,id,getDay(draft.date||date),settingsBody(),nowMin())
+    const plan=proposal(draft,id,getDay(draft.date||date),settingsBody(),nowMin(),rev('tasks'))
     reviewing={id,target:plan.target,body:plan.body,revision:rev(plan.target),settingsRevision:rev('tasks')}
     openModal('Review Hermes draft','<p class="draftText">'+esc(plan.line)+'</p><small>Eastern time · Only this proposal will be saved.</small><div class="actions">'+btn('approveDraft|'+id,'Approve & save','main')+btn('discardDraft|'+id,'Discard','bad')+'</div>')
  }catch(e){
@@ -664,6 +672,10 @@ async function action(value) {
     const [k, a, id] = value.split('|');
     switch (k) {
         case 'syncAgent':modal.close();await loadAssistant();render();say('Records refreshed.');break
+        case 'changeWebsite':
+          await bridgeCall('website_access',{enabled:a==='on',paired:integration.links.hermes.created})
+          modal.close();await loadAssistant();render()
+          say(integration.websiteAccess?'Website data access enabled.':'Back to limited sharing.');break
         case 'changeSmart':
           await bridgeCall('smart',{enabled:a==='on',paired:integration.links.hermes.created})
           modal.close();await loadAssistant();render()
@@ -743,7 +755,7 @@ async function action(value) {
           const t=tasks().find(x=>x.id===a)
           const active=days().flatMap(y=>y.items.filter(r=>running(r)&&r.taskId===t.id).map(r=>({r,y})))
           const start=active.length?btn('day|'+active[0].y.date,'View running timer'):t.done?'':btn('startTask|'+t.id,'Start timer')
-          openModal('Review task','<p>'+esc(t.name)+'</p><small>'+esc(t.listName?t.listName+' · ':'')+esc(t.due||'No due date')+'</small><p>'+esc(t.notes)+'</p>'+(active.length?'<p>This task has a running timer. Completing or removing the task leaves the timer running.</p>':'')+'<div class="actions">'+start+btn('editTask|'+t.id,'Edit task')+btn('toggle|'+t.id,t.done?'Reopen':'Complete','main')+btn('removeTask|'+t.id,'Remove','bad')+'</div>');break
+          openModal('Review task','<p>'+esc(t.name)+'</p><small>'+esc(t.listName?t.listName+' · ':'')+esc(t.due||'No due date')+'</small><p>'+esc(t.notes)+'</p>'+(active.length?'<p>This task has a running timer. Completing or removing the task leaves the timer running.</p>':'')+'<div class="actions">'+start+btn('editTask|'+t.id,'Edit task')+btn('moveTask|'+t.id,'Move task')+btn('toggle|'+t.id,t.done?'Reopen':'Complete','main')+btn('removeTask|'+t.id,'Remove','bad')+'</div>');break
         }
         case 'batch':batchReview();break
         case 'selectDrafts':voiceDrafts.forEach(r=>r.selected=true);batchReview();break
@@ -762,7 +774,7 @@ async function action(value) {
         case 'nav':
             modal.close();
             document.documentElement.scrollTop=0;
-            if(!preview&&a==='Tasks'){await load();if(view!=='Tasks'&&placeRecord?.city){hereMode=true;taskFilter=''}}
+            if(!preview&&a==='Tasks'){await load();integration=await bridgeCall('list').catch(()=>null);if(view!=='Tasks'&&placeRecord?.city){hereMode=true;taskFilter=''}}
             if(!preview&&a==='Today')await refreshPlace()
             view = a;
             if (a==='Assistant'&&!preview){render();await loadAssistant()}
@@ -798,7 +810,8 @@ async function action(value) {
         case 'revise':savedEditor=pending.editor;returnEditor();break
         case 'confirm':
             await save(pending.id,pending.body)
-            if(pending.back)returnEditor(pending.label)
+            if(pending.selectList!==undefined){taskFilter=pending.selectList;hereMode=false;render()}
+            else if(pending.back)returnEditor(pending.label)
             else if(pending.restore){date=pending.id;view='Timeline';render()}
             break;
         case 'range':
@@ -842,12 +855,40 @@ async function action(value) {
             break
         }
         case 'filterTasks':hereMode=a==='here';taskFilter=taskLists()[Number(a)-1]||'';render();break
+        case 'newList':case 'manageList':{
+            const edit=k==='manageList'
+            openModal(edit?'Manage list':'New task list','<form id="taskListForm" class="stack">'+
+              field('original','',edit?taskFilter:'','hidden')+
+              field('listName','List name',edit?taskFilter:'','text','required maxlength="80"')+
+              (edit?'<small>Renaming keeps all tasks and the current sharing setting.</small>':
+               integration?.websiteAccess?'<small>Hermes has access to all lists, even empty ones.</small>':'<label class="remember"><input type="checkbox" name="share" checked> Share with Hermes in limited mode</label><small>Hermes and its model provider can see titles, due dates, status and task IDs, including future tasks. Full website access includes notes and all lists regardless of this choice.</small>')+
+              submit(edit?'Review rename':'Review list')+(edit?btn('deleteList','Delete list','link bad'):'')+'</form>')
+            break
+        }
+        case 'deleteList':{
+            const retained=tasks().filter(t=>t.listName===taskFilter).length
+            review('Delete list?',changeList(settingsBody(),taskFilter,null),'Remove “'+taskFilter+'” and keep all '+retained+' tasks unfiled. No tasks will be deleted.','tasks')
+            pending.selectList=''
+            break
+        }
         case 'taskAccess':{
-            if(!tasks().some(t=>t.listName===taskFilter))throw Error('Select a named list first.')
+            if(!taskLists().includes(taskFilter))throw Error('Select a named list first.')
             const visible=sharedNames(),shared=visible.includes(taskFilter)
             const sharedTaskLists=shared?visible.filter(n=>n!==taskFilter):[...visible,taskFilter]
             review(shared?'Stop sharing this list?':'Share with Hermes?',{...settingsBody(),sharedTaskLists},
-              taskFilter+' · '+(shared?'Future lookups will stop. Copies in past chats may remain.':'Allow Hermes and its model provider to see the list name, task titles, due dates, completion status and task IDs for current and future entries on this list. Task notes stay private. With smart approval, Hermes can add and complete tasks here.'),'tasks')
+              taskFilter+' · '+(shared?'Limited lookups will stop. Full website access still includes this list. Copies in past chats may remain.':'Allow Hermes and its model provider to see the list name, task titles, due dates, completion status and task IDs for current and future entries on this list. Full website access also includes notes. With smart approval, Hermes can add and complete tasks here.'),'tasks')
+            break
+        }
+        case 'moveTask':{
+            const task=tasks().find(t=>t.id===a)
+            if(!task)throw Error('Refresh Tasks to see the latest changes.')
+            const destinations=['',...taskLists()].filter(n=>n!==(task.listName||''))
+            openModal('Move task','<p>'+esc(task.name)+'</p>'+(destinations.length?
+              '<form id="moveTaskForm" class="stack">'+field('taskId','',task.id,'hidden')+
+              '<label>Move to<select name="destination" required><option value="">Choose a destination</option>'+
+              destinations.map((n,i)=>'<option value="'+i+'">'+esc(n||'Unfiled')+' · '+(integration?.websiteAccess||sharedNames().includes(n)?'Shared with Hermes':'Excluded in limited mode')+'</option>').join('')+
+              '</select></label>'+submit('Review move')+'</form>':'<p>Create a list or use Edit task to enter a new list name.</p>')+
+              btn('editTask|'+task.id,'Edit task and list name','link'))
             break
         }
         case 'newTask':case 'editTask':{
@@ -855,6 +896,7 @@ async function action(value) {
             openModal(t?'Edit task':'Personal task','<form id="task" class="stack">'+
               (t?field('taskId','',t.id,'hidden'):'')+field('name','Name',t?.name,'text','required maxlength="200"')+
               field('listName','List or place (optional)',t?t.listName:taskFilter,'text','list="savedLists" maxlength="80" placeholder="Home, next visit or meeting"')+'<datalist id="savedLists">'+[...new Set([...taskLists(),...suggestedLists])].map(n=>'<option value="'+esc(n)+'"></option>').join('')+'</datalist>'+
+              '<small>New list names are shared with Hermes automatically. Leave the list blank for an unfiled task.</small>'+
               field('due','Due date',t?.due,'date')+'<label>Notes<textarea name="notes" maxlength="3000">'+esc(t?.notes)+'</textarea></label>'+submit('Review')+'</form>')
             break
         }
@@ -870,7 +912,7 @@ async function action(value) {
             break;
         case 'retrySession':await resumeSession();break
         case 'logout': {modal.close();rangeDraft=[];savedEditor=null;date=today();view='Today';
-            try{localStorage.setItem('hk-signout',String(Date.now()))}catch{}
+            if(!agentBrowser)try{localStorage.setItem('hk-signout',String(Date.now()))}catch{}
             const done = api('POST', { logout: true });
             signedIn=false;integration=null;reviewing=null;taskFilter='';placeRecord=null;hereMode=true;
             displayName='Owner';annual=false;document.body.classList.remove('phoneMode');
@@ -879,7 +921,7 @@ async function action(value) {
             filter = {};
             modal.innerHTML = '';
             login();
-            try { await done; localStorage.removeItem('hk-signout') }
+            try { await done; if(agentBrowser)await connectAgent();else localStorage.removeItem('hk-signout') }
             catch { say('Could not confirm sign-out. Reconnect and reload before leaving this device.') }
             break;
         }
@@ -978,6 +1020,24 @@ async function submitForm(form) {
             if(!preview)say('Day closed. Open Reports to review your bedtime email.')
             break;
         }
+        case 'moveTaskForm':{
+            const task=tasks().find(t=>t.id===values.taskId)
+            const destinations=['',...taskLists()].filter(n=>n!==(task?.listName||''))
+            const destination=destinations[values.destination]
+            if(!task||typeof destination!=='string')throw Error('Choose a destination.')
+            const updated=tasks().map(t=>t===task?{...t,listName:destination}:t)
+            const visibility=integration?.websiteAccess||sharedNames().includes(destination)?'Shared with Hermes':'Excluded in limited mode'
+            review('Move task?',updated,task.name+' · '+(task.listName||'Unfiled')+' → '+(destination||'Unfiled')+' · '+visibility,'tasks')
+            pending.selectList=destination
+            break
+        }
+        case 'taskListForm':{
+            const name=values.listName.trim(), original=values.original
+            const updated=original?changeList(settingsBody(),original,name):newList(settingsBody(),name,integration?.websiteAccess||!!values.share)
+            review(original?'Rename list':'Create list',updated,(original?original+' → ':'')+name+' · '+(integration?.websiteAccess||updated.sharedTaskLists.includes(name)?'Shared with Hermes':'Excluded in limited mode'),'tasks')
+            pending.selectList=name
+            break
+        }
         case 'task':{
             const {taskId,...fields}=values
             fields.name=fields.name.trim()
@@ -986,7 +1046,8 @@ async function submitForm(form) {
             if (!fields.name)
                 throw Error('Enter a task name.');
             const updated=taskId?tasks().map(t=>t.id===taskId?{...t,...fields}:t):[...tasks(),{...fields,done:false,id:newId()}]
-            review('Review task',updated,(fields.listName?fields.listName+(sharedNames().includes(fields.listName)?' · Shared with Hermes':' · Private')+'\n':'')+fields.name+' · '+(fields.due||'No deadline')+' · '+fields.notes,'tasks')
+            const next=withTasks(settingsBody(),updated)
+            review('Review task',next,(fields.listName?fields.listName+(integration?.websiteAccess||next.sharedTaskLists.includes(fields.listName)?' · Shared with Hermes':' · Excluded in limited mode')+'\n':'')+fields.name+' · '+(fields.due||'No deadline')+' · '+fields.notes,'tasks')
             break
         }
         default:throw Error('Could not identify this form. Your changes have not been saved.')
@@ -1059,7 +1120,7 @@ const getDay=s=>resolveDay(records.get(s)?.body||empty(s),lists())
 const typeName=r=>r.typeLabel||r.type
 const stateName=r=>r.statusLabel||stateOf(r)
 const sharedNames=()=>records.get('tasks')?.body?.sharedTaskLists||[]
-const settingsBody=()=>({tasks:tasks(),sharedTaskLists:sharedNames(),lists:lists(),profile:records.get('tasks')?.body?.profile||''})
+const settingsBody=()=>({tasks:tasks(),taskListNames:taskLists(),sharedTaskLists:sharedNames(),lists:lists(),profile:records.get('tasks')?.body?.profile||''})
 const custom=(kind,key)=>lists().find(x=>x.kind===kind&&x.id===key)
 const lookupCategory=key=>lists().find(x=>x.kind==='category'&&x.label.toLowerCase()===key.toLowerCase())
 const baseState=value=>custom('status',value)?.base||value
@@ -1263,19 +1324,31 @@ async function signIn(values){
  displayName=account.displayName||'Owner'
  try{localStorage.removeItem('hk-signout')}catch{}
 }
+async function connectAgent(){
+ const {challenge}=await api('POST',{startAgentBrowser:true})
+ app.innerHTML='<section class="card"><h1>Hermes browser sign-in</h1><p>Use the paired Hakeem website_browser tool in this browser. Never enter a code supplied by another person.</p><code id="agentChallenge" style="overflow-wrap:anywhere">'+esc(challenge)+'</code><p><button class="main" id="openAgent">Open Hakeem</button></p><p role="status" id="agentStatus"></p></section>'
+ $('#openAgent').onclick=()=>run(async()=>{
+    const s=await api('POST',{restore:true})
+    if(!s.signedIn){$('#agentStatus').textContent='Waiting for the paired Hermes agent.';return}
+    signedIn=true
+    displayName=s.displayName
+    await load()
+    render()
+ })
+}
 async function resumeSession(){
  if(location.hash){login();return}
  app.innerHTML='<p role="status">Opening Hakeem…</p>'
  try{
    let pendingLogout=false
-   try{pendingLogout=!!localStorage.getItem('hk-signout')}catch{}
+   try{pendingLogout=!agentBrowser&&!!localStorage.getItem('hk-signout')}catch{}
    if(pendingLogout){
      await api('POST',{logout:true})
      try{localStorage.removeItem('hk-signout')}catch{}
      login();return
    }
    const session=await api('POST',{restore:true})
-   if(!session.signedIn){login();return}
+   if(!session.signedIn){if(agentBrowser)return await connectAgent();login();return}
    displayName=session.displayName||'Owner'
    signedIn=true
    await load()

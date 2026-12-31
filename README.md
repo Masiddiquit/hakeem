@@ -13,7 +13,7 @@ A private timeline for one person's waking day. Keep concurrent activities, look
 | Dashboard | Inspect a month or year, drill into a week or day, and export the selected period as CSV, HTML or a print-ready report. |
 | History | Filter activity titles and notes by words, dates, time of day and type. Find the activity occupying a minute even if it started the night before. |
 | Reports | Download a daily CSV with totals, a standalone HTML report, or use the print dialog to save a PDF. History exports just the matching rows. |
-| Tasks | Review due and overdue tasks. Edit titles, due dates and notes and start a linked timer when ready. Completing a task does not create a time entry. |
+| Tasks | Create and rename lists, including empty ones. New named lists are shared with the paired Hermes agent by default. Full website access includes every list and unfiled task. In limited mode you can stop sharing individual lists. Edit, move, complete, reopen or remove a task and start a linked timer. Completing a task does not create a time entry. |
 | Assistant | Review private Hermes proposals, manage automatic saves and set up the morning briefing and automatic or reviewed bedtime emails. |
 | Settings | Manage your name, categories, custom types and statuses. Follow the system appearance or switch themes. Export all saved records as private JSON. |
 
@@ -44,7 +44,7 @@ For a [persistent installation](docs/INSTALL.md), create **your own** Supabase a
 
 The tracker loads saved days in batches on sign-in and filters locally. Use Settings to refresh after changes on another device. A stale revision is rejected. Export a backup regularly. The JSON file is a raw export, with an option to restore a missing day after review.
 
-Optional [Hermes drafts and outgoing reports](docs/INTEGRATIONS.md) use separate revocable keys. By default the owner approves each draft. Optional Smart approval allows routine saves with an undo control. The independent Google sender requires setup and authorization. Incoming email, calendar, reminder sync and automatic Hourline imports remain offline.
+Optional [Hermes drafts and outgoing reports](docs/INTEGRATIONS.md) use separate revocable keys. By default the owner approves each draft. Smart approval allows routine saves with an undo control. Website access lets Hermes manage all tracker records and open the website through a short browser session. The independent Google sender requires setup and authorization. Incoming email, calendar, reminder sync and automatic Hourline imports remain offline.
 
 ## Using the source
 

@@ -1,27 +1,10 @@
+import {agentSession} from '../lib/agent-session.js'
 import {authenticate} from '../lib/session.js';
-import {checkLists} from '../public/ledger.js';
-import { validate, usableId, minute } from '../public/time.js';
+import {checkRecord} from '../lib/validation.js'
+export {checkRecord}
+import {usableId} from '../public/time.js'
 import {rpc} from '../lib/remote.js';
 import {createHash,randomBytes} from 'node:crypto';
-export function checkRecord({ id, body, revision }) {
-    if (!Number.isSafeInteger(revision) || revision < 0 || JSON.stringify(body).length > 300000)
-        throw Error();
-    if (id === 'tasks') {
-        if (!Array.isArray(body)) {
-            checkLists(body.lists);
-            if (typeof body.profile!=='string' || body.profile.length>60) throw Error();
-            const shared=body.sharedTaskLists??[]
-            if(!Array.isArray(shared)||shared.some(v=>typeof v!=='string'||!v||v.length>80||!body.tasks.some(t=>t.listName===v)))throw Error()
-            body=body.tasks;
-        }
-        if (!Array.isArray(body) || body.some(r => (r.listName!==undefined && (typeof r.listName!=="string"||r.listName.length>80||r.listName!==r.listName.trim())) || !usableId(r.id) || (r.notes!==undefined && (typeof r.notes!=='string'||r.notes.length>3000)) || typeof r.name !== 'string' || !r.name.trim() || r.name.length > 200 || typeof r.done !== 'boolean' || typeof r.due !== 'string' || !/^([0-9]{4}-[0-9]{2}-[0-9]{2})?$/.test(r.due)))
-            throw Error();
-        if (new Set(body.map(t=>t.id)).size!==body.length)throw Error();
-        for(const t of body)if(t.due)minute(t.due+'T12:00');
-    }
-    else if (!id || validate(body).date !== id)
-        throw Error();
-}
 export default async function handle(req, res) {
     const { SUPABASE_URL: url, SUPABASE_PUBLISHABLE_KEY: key, OWNER_UID: uid } = process.env;
     const send = (status, data) => res.status(status).json(data);
@@ -31,6 +14,7 @@ export default async function handle(req, res) {
     if (!['GET', 'POST'].includes(req.method))
         return send(405, { error: 'Unsupported request.' });
     try {
+        if(req.headers['x-hakeem-client']==='hermes-browser')return await agentSession(req,res)
         const session = await authenticate(req,res,{uid,url,key});
         if (session.status) return send(session.status, session.data);
         const {auth,owner,call} = session;
@@ -45,7 +29,7 @@ export default async function handle(req, res) {
         }
         if (req.method==='POST' && req.body?.bridge){
             const {bridge:op,service,id}=req.body
-            if(!['pair','revoke','list','approve','discard','queue','smart','undo','city','check_in'].includes(op))
+            if(!['pair','revoke','list','approve','discard','queue','smart','website_access','undo','city','check_in'].includes(op))
                 return send(400,{error:'Unknown request.'})
             let p={}, secret
             if(op==='pair'||op==='revoke'){
@@ -69,7 +53,7 @@ export default async function handle(req, res) {
                     return send(400,{error:'Refresh and select a city.'})
                 p={city,version,ref}
             }
-            if(op==='smart')p={enabled:req.body.enabled,paired:req.body.paired}
+            if(op==='smart'||op==='website_access')p={enabled:req.body.enabled,paired:req.body.paired}
             if(op==='queue'){
                 const {date,message,settingsRevision,revision}=req.body
                 if(typeof message!=='string'||!message.trim()||message.length>60000)return send(400,{error:'Review the recap length.'})

@@ -2,8 +2,126 @@ import {minute,empty,types,activityStates,stateOf,running,validate,closeDay,resu
 import {defaults} from './ledger.js'
 
 // Both HTTP and the review screen validate independently. Only these fields can cross the boundary.
+// Existing lists retain their exact sharing state. Empty names represent
+// unfiled tasks, never a public list. The activity label catalog is unrelated.
+export function namedLists(settings) {
+  return [...new Set([...(settings.taskListNames||[]),...settings.tasks.map(t=>t.listName),
+    ...(settings.sharedTaskLists||[])].filter(Boolean))]
+}
+function validList(value) {
+  if(typeof value!=='string'||!value||value.trim()!==value||value.length>80||/[\x00-\x1f\x7f]/.test(value))
+    throw Error('Choose a list name of 1 to 80 characters.')
+  return value
+}
+export function newList(settings,name,share=true) {
+  validList(name)
+  const names=namedLists(settings)
+  if(names.some(n=>n.toLowerCase()===name.toLowerCase()))throw Error('This name is in use. Choose another list name.')
+  const shared=settings.sharedTaskLists||[]
+  return {...settings,taskListNames:[...names,name],sharedTaskLists:share?[...shared,name]:shared}
+}
+export function withTasks(settings,rows) {
+  const names=namedLists(settings)
+  let result={...settings,taskListNames:names}
+  for(const name of new Set(rows.map(t=>t.listName).filter(Boolean)))
+    if(!names.includes(name))result=newList(result,name)
+  return {...result,tasks:rows}
+}
+export function changeList(settings,listName,replacement) {
+  const names=namedLists(settings)
+  if(!names.includes(listName))throw Error('Select a saved list.')
+  if(replacement!==null){
+    validList(replacement)
+    if(replacement===listName||names.some(n=>n!==listName&&n.toLowerCase()===replacement.toLowerCase()))
+      throw Error('Choose a different, unused name.')
+  }
+  const rename=arr=>arr.map(n=>n===listName?replacement:n).filter(Boolean)
+  return {...settings,taskListNames:rename(names),sharedTaskLists:rename(settings.sharedTaskLists||[]),
+    tasks:settings.tasks.map(t=>t.listName===listName?{...t,listName:replacement||''}:t)}
+}
+export const reviewActions=['rename_list','delete_list','edit_task','move_task','reopen_task','delete_task']
+function changeDraft(input) {
+  const {action,listName,name,due,target,destination,revision}=input
+  const fields=['kind','action','ref']
+  const result={kind:'task',action}
+  if(action==='create_list'){
+    fields.push('name')
+    result.name=validList(name)
+  }else{
+    if(!reviewActions.includes(action)||!Number.isSafeInteger(revision)||revision<1)throw Error('Read the current list and revision first.')
+    fields.push('listName','revision')
+    result.listName=validList(listName)
+    result.revision=revision
+    if(action.endsWith('_task')){
+      if(!usableId(target))throw Error('Choose one task ID from the shared list.')
+      fields.push('target')
+      result.target=target
+    }
+    if(action==='rename_list'||action==='move_task'){
+      fields.push('destination')
+      result.destination=validList(destination)
+      if(destination===listName)throw Error('Choose a different destination.')
+    }
+    if(action==='edit_task'){
+      if(name===undefined&&due===undefined)throw Error('Provide a new title or due date.')
+      if(name!==undefined){
+        if(typeof name!=='string'||!name.trim()||name.length>200)throw Error('Check the task title.')
+        fields.push('name')
+        result.name=name.trim()
+      }
+      if(due!==undefined){
+        if(typeof due!=='string')throw Error('Check the due date.')
+        if(due)minute(due+'T12:00')
+        fields.push('due')
+        result.due=due
+      }
+    }
+  }
+  if(Object.keys(input).some(k=>!fields.includes(k)))throw Error('Provide only the fields needed for this change.')
+  return result
+}
+export function planTaskChange(x,settings,revision) {
+  const {action,listName,destination,target}=x
+  const base={target:'tasks'}
+  if(action==='create_list')return {...base,body:newList(settings,x.name),line:'Create empty list “'+x.name+'” and share it with Hermes.'}
+  if(x.revision!==revision)throw Error('Tasks changed. Ask Hermes for a fresh review.')
+  const shared=settings.sharedTaskLists||[]
+  if(!shared.includes(listName))throw Error('This list is unavailable.')
+  if(action==='rename_list'||action==='delete_list'){
+    const removing=action==='delete_list'
+    const count=settings.tasks.filter(t=>t.listName===listName).length
+    return {...base,body:changeList(settings,listName,removing?null:destination),
+      line:removing?'Delete list “'+listName+'”? Keep all '+count+' tasks unfiled.':
+        'Rename “'+listName+'” to “'+destination+'”. Keep all '+count+' tasks and Hermes access.'}
+  }
+  const task=settings.tasks.find(t=>t.id===target&&t.listName===listName)
+  if(!task)throw Error('The task is no longer in this shared list.')
+  let updated={...task}
+  let line='“'+task.name+'” · '+listName+' · '+(task.due||'No due date')+'\n'
+  if(action==='delete_task'){
+    updated=null
+    line+='Delete this task and its notes? Recorded time stays on the timeline.'
+  }else if(action==='move_task'){
+    if(!shared.includes(destination))throw Error('Choose a shared destination.')
+    updated.listName=destination
+    line+='Move to “'+destination+'”.'
+  }else if(action==='reopen_task'){
+    if(!task.done)throw Error('This task is already open.')
+    updated.done=false
+    delete updated.completedOn
+    line+='Reopen this task.'
+  }else if(action==='edit_task'){
+    updated.name=x.name??task.name
+    updated.due=x.due??task.due
+    line+='Change to “'+updated.name+'” · '+(updated.due||'No due date')
+  }else throw Error('Unknown task change.')
+  const rows=settings.tasks.map(t=>t===task?updated:t).filter(Boolean)
+  return {...base,body:withTasks(settings,rows),line}
+}
+
 export const draftKinds=['activity','task','wake','sleep','hold','resume','finish']
 export function cleanDraft(input){
+  if(input?.kind==='task'&&Object.hasOwn(input,'action'))return changeDraft(input)
   const {kind,date,name='',type,start='',end='',due='',notes='',target='',category=''}=input||{}
   if(!draftKinds.includes(kind))throw Error('Choose a draft kind.')
   if([name,start,end,due,notes,category,target].some(x=>typeof x!=='string')||notes.length>1500||name.length>160||category.length>80)
@@ -49,19 +167,22 @@ export function timeSummary(d,now){
   return [...buckets,'Awake'].map((s,i)=>s+' '+fmt([...values,awake][i])).join(' · ')+(d.sleep?'':' (partial)')
 }
 export function describeDraft(x){
+  if(x.action)return x.action.replace('_',' ')+' · '+(x.listName||x.name)
   if(x.kind==='task'&&x.items)return x.listName+' · Add '+x.items.length+(x.items.length===1?' task':' tasks')
   if(x.kind==='task'&&x.completeIds)return x.listName+' · Mark '+x.completeIds.length+' done'
   if(x.kind==='task')return (x.listName?x.listName+' · ':'')+x.name+' · '+(x.due?'Due '+x.due:'No due date')
   if(x.kind==='activity')return x.name+' · '+x.type+' / '+x.category+' · '+x.state+' · '+(x.start||'Untimed')+(x.end?' to '+x.end:'')
   return x.kind+' · '+(x.start||x.end)
 }
-export function proposal(raw,id,dayData,settings,now){
+export function proposal(raw,id,dayData,settings,now,revision){
   const x=cleanDraft(raw), {kind,date,...fields}=x
+  if(x.action)return planTaskChange(x,settings,revision)
   const line=describeDraft(x)+(x.notes?'\n'+x.notes:'')
   const sameName=r=>r.name.trim().toLowerCase()===x.name?.toLowerCase()
   if(kind==='task'){
     const shared=settings.sharedTaskLists?.includes(x.listName)
-    const privacy=shared?'Shared list · Hermes can read titles, due dates and completion status.':'Private list · hidden from Hermes lookups.'
+    const newNamed=x.listName&&!namedLists(settings).includes(x.listName)
+    const privacy=shared||newNamed?'Shared list · Hermes can read titles, due dates and completion status.':'Private list · hidden from Hermes lookups.'
     const list=settings.tasks.slice()
     if(x.completeIds){
       const selected=x.completeIds.map(key=>list.find(t=>t.id===key&&t.listName===x.listName))
@@ -76,7 +197,7 @@ export function proposal(raw,id,dayData,settings,now){
       list.push({...t,listName:x.listName,id:x.items?id+'-'+i:id,notes:x.notes||'',done:false})
     }
     const detail=x.items?adds.map((t,i)=>(i+1)+'. '+t.name+' · '+(t.due||'No due date')).join('\n')+'\n':''
-    return {target:'tasks',body:{...settings,tasks:list},line:line+'\n'+detail+privacy}
+    return {target:'tasks',body:withTasks(settings,list),line:line+'\n'+detail+privacy}
   }
   let d={...dayData,items:dayData.items.map(r=>({...r}))},extra=''
   if(date!==d.date)throw Error('Review the correct wake date.')

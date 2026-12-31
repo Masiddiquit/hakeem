@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import vm from 'node:vm'
 import {readFileSync} from 'node:fs'
-import {proposal,cleanDraft,bedtimeText,morningText,timeSummary} from '../public/bridge.js'
+import {namedLists,withTasks,newList,changeList,proposal,cleanDraft,bedtimeText,morningText,timeSummary} from '../public/bridge.js'
 import {empty,minute,totals} from '../public/time.js'
 import remote from '../api/hermes.js'
 
@@ -93,13 +93,13 @@ test('Google sender uses the owner only, one trigger, approved mail, no early di
  assert.equal(sent.length,2)
  env.stopHakeem();assert.equal(triggers.length,0)
 })
-test('Named lists stay private until shared and match stable task IDs after reordering',()=>{
+test('Named lists default to shared and match stable task IDs after reordering',()=>{
  const listName='Home',kind='task',now=minute(at('18:00'))
  const make=(x,s={tasks:[]})=>proposal({kind,listName,...x},'group',null,s,now)
  const {body,line}=make({items:[{name:'A'},{name:'B',due:date},{name:'C'}]})
- assert.match(line,/Private list/)
+ assert.match(line,/Shared list/)
  const x={completeIds:['group-1','group-2']}
- assert.throws(()=>make(x,body))
+ assert.deepEqual(body.sharedTaskLists,[listName])
  const original=body.tasks
  const shared={tasks:[original[2],original[0],original[1]],sharedTaskLists:[listName]}
  const updated=make(x,shared).body
@@ -155,4 +155,43 @@ test('City views isolate visits, keep general work visible and flag deadlines el
  assert.deepEqual(ids(selected('here','Philadelphia').tasks),[2,6,1,3,4])
  assert.deepEqual(ids(selected('here',null).tasks),[3,4])
  assert.equal(selected('all').tasks.length,7)
+})
+
+test('Empty lists persist, private lists stay private and old settings survive',()=>{
+ const old={tasks:[{listName:'Private',name:'Hidden'}],lists:[{kind:'category'}],profile:'Owner',sharedTaskLists:[]}
+ const known=withTasks(old,[])
+ assert.deepEqual(namedLists(known),['Private'])
+ const setup=newList(known,'Archive')
+ assert.deepEqual(setup.sharedTaskLists,['Archive'])
+ assert.throws(()=>newList(setup,'archive'))
+ assert.throws(()=>newList(setup,' '))
+ assert.throws(()=>changeList(setup,'Archive','Private'))
+ const updated=withTasks(setup,[{listName:'Private'},{listName:'Next'},{listName:''}])
+ assert.deepEqual(updated.sharedTaskLists,['Archive','Next'])
+ assert.deepEqual(updated.lists,old.lists)
+ assert.equal(updated.profile,old.profile)
+ assert.deepEqual(changeList(updated,'Private','Hidden').sharedTaskLists,updated.sharedTaskLists)
+})
+test('Owner review checks revision and exact list membership, preserves task data and unfiles on list deletion',()=>{
+ const item={id:'abc',name:'Call',listName:'Home',due:'2027-01-01',done:true,completedOn:date,notes:'secret'}
+ const state={tasks:[item],sharedTaskLists:['Home','Office']}
+ const run=(action,fields={},s=state)=>proposal({kind:'task',action,listName:'Home',revision:2,...fields},'draft',null,s,0,2)
+ const reopened=run('reopen_task',{target:'abc'}).body.tasks[0]
+ assert.equal(reopened.done,false)
+ assert.equal(reopened.completedOn,undefined)
+ const moved=run('move_task',{target:'abc',destination:'Office'})
+ assert.deepEqual(moved.body.tasks[0],{...item,listName:'Office'})
+ assert(!moved.line.includes('secret'))
+ const edit=run('edit_task',{target:'abc',due:''}).body.tasks[0]
+ assert.deepEqual(edit,{...item,due:''})
+ assert.throws(()=>run('edit_task',{target:'abc',due:'2027-02-30'}))
+ assert.throws(()=>run('delete_task',{target:'abc',revision:1}))
+ assert.throws(()=>run('delete_task',{target:'abc',listName:'Office'}))
+ assert.throws(()=>run('delete_list',{target:'abc'}))
+ assert.throws(()=>run('delete_list',{}, {...state,sharedTaskLists:[]}))
+ assert.throws(()=>run('move_task',{target:'abc',destination:'Hidden'}))
+ const removed=run('delete_list').body
+ assert.deepEqual(removed.sharedTaskLists,['Office'])
+ assert.deepEqual(removed.tasks,[{...item,listName:''}])
+ assert.equal(item.listName,'Home')
 })
