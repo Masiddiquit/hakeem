@@ -1,3 +1,4 @@
+import {taskChoices,describeTask,priorityOrder,checkTask} from './task-details.js'
 import {namedLists,newList,changeList,withTasks,citySelection,cleanDraft,proposal,describeDraft,bedtimeText} from './bridge.js'
 import {overnight,away} from './time.js';
 import {shiftMonth,datesIn,windows,statusRange,weekday,summarize,combine,countTitles,hourTitles,checkLists,defaults,resolveDay} from './ledger.js';
@@ -299,6 +300,10 @@ async function pickCity(){
 }
 const taskLists=()=>namedLists({tasks:tasks(),taskListNames:records.get('tasks')?.body?.taskListNames,sharedTaskLists:sharedNames()})
 let taskFilter=''
+function taskSelect(t,key,label,blank){
+ const values=taskChoices[key].map(v=>'<option value="'+esc(v)+'" '+(v===(t?.[key]||'')?'selected':'')+'>'+esc(v?v[0].toUpperCase()+v.slice(1):blank)+'</option>')
+ return '<label>'+label+'<select name="'+key+'">'+values.join('')+'</select></label>'
+}
 function tasksPage(){
  const names=taskLists()
  if(!names.includes(taskFilter))taskFilter=''
@@ -314,9 +319,9 @@ function tasksPage(){
    (taskFilter?'<div class="flex"><p>'+count+' left · '+(subset.length-count)+' done · '+(shared?'Shared with Hermes':'Excluded from limited sharing')+'</p>'+btn('manageList','Manage list','link')+'</div>'+
      '<div class="taskLists">'+btn('newTask','+ Add task','link')+(full?'':btn('taskAccess',shared?'Stop sharing':'Share with Hermes','link'))+'</div>':
      '<small>'+(here?'Open tasks for '+esc(placeRecord.city)+' and General, including unfiled tasks. ':'')+(full?'Hermes has access to all lists, unfiled tasks and notes.':'New lists are shared with Hermes by default. Manage access in Assistant.')+'</small>'))
- const list=subset.slice().sort((a,b)=>Number(a.done)-Number(b.done)).map(r=>[r.name,(r.listName&&!taskFilter?r.listName+' · ':'')+(r.done?'Completed':r.due?pretty(r.due):'No due date'),r.done?'Done':r.due===nextDate(today())?'Tomorrow':'Open',r.done?'circle-check':/call/i.test(r.name)?'phone':/assign/i.test(r.name)?'graduation-cap':'package',r.done?-1:0,'taskDetail|'+r.id])
+ const list=subset.slice().sort((a,b)=>Number(a.done)-Number(b.done)||priorityOrder(a,b)).map(r=>[r.name,(r.listName&&!taskFilter?r.listName+' · ':'')+(r.done?'Completed':r.due?pretty(r.due):'No due date')+(describeTask(r)?' · '+describeTask(r):''),r.done?'Done':r.due===nextDate(today())?'Tomorrow':'Open',r.done?'circle-check':/call/i.test(r.name)?'phone':/assign/i.test(r.name)?'graduation-cap':'package',r.done?-1:0,'taskDetail|'+r.id])
  const due=subset.filter(r=>!r.done&&r.due&&r.due<=today()).sort((a,b)=>a.due.localeCompare(b.due))
- const brief=card(top('Today & overdue',taskFilter?'':btn('newTask','+ Add task','link'))+(due.map(t=>actionRow(t.name,t.due<today()?'Overdue · '+pretty(t.due):'Today',t.notes?'View notes':'Review','calendar',t.due<today()?3:0,'taskDetail|'+t.id)).join('')||'<p>No tasks scheduled today.</p>')+'<small>Saved tasks only · '+pretty(today())+' · Eastern time</small>')
+ const brief=card(top('Today & overdue',taskFilter?'':btn('newTask','+ Add task','link'))+(due.map(t=>actionRow(t.name,(t.due<today()?'Overdue · '+pretty(t.due):'Today')+(t.dueTime?' · '+t.dueTime+' ET':''),t.notes?'View notes':'Review','calendar',t.due<today()?3:0,'taskDetail|'+t.id)).join('')||'<p>No tasks scheduled today.</p>')+'<small>Saved tasks only · '+pretty(today())+' · Eastern time</small>')
  const alerts=relevant?.deadlines.length?group('Other city · due by tomorrow',relevant.deadlines.map(t=>[t.name,t.listName+' · '+pretty(t.due),'Review','calendar',3,'taskDetail|'+t.id])):''
  return cityStrip()+choices+alerts+brief+divider(list.length?group(title,list):card(emptyView(here?'No open tasks here':'No tasks yet',here?'Choose All tasks to see every list.':'Add a task with an optional due date.','newTask')),group('Personal tools',[
  ['Calendar','Meetings and classes','Details','calendar',1,'connections'],['Expenses','Find receipts in your notes','Search','wallet',2,'findNotes|receipt'],['Daily activities','Prayer, health and exercise','Open','heart',3,'nav|Timeline'],['Search activity notes','Find names and descriptions','Search','files',0,'findNotes|']]))+note('Adding a due date leaves the activity timeline unchanged. Open a task and select Start timer when you begin. Finish the timer and mark the commitment complete separately.')
@@ -755,7 +760,7 @@ async function action(value) {
           const t=tasks().find(x=>x.id===a)
           const active=days().flatMap(y=>y.items.filter(r=>running(r)&&r.taskId===t.id).map(r=>({r,y})))
           const start=active.length?btn('day|'+active[0].y.date,'View running timer'):t.done?'':btn('startTask|'+t.id,'Start timer')
-          openModal('Review task','<p>'+esc(t.name)+'</p><small>'+esc(t.listName?t.listName+' · ':'')+esc(t.due||'No due date')+'</small><p>'+esc(t.notes)+'</p>'+(active.length?'<p>This task has a running timer. Completing or removing the task leaves the timer running.</p>':'')+'<div class="actions">'+start+btn('editTask|'+t.id,'Edit task')+btn('moveTask|'+t.id,'Move task')+btn('toggle|'+t.id,t.done?'Reopen':'Complete','main')+btn('removeTask|'+t.id,'Remove','bad')+'</div>');break
+          openModal('Review task','<p>'+esc(t.name)+'</p><small>'+esc(t.listName?t.listName+' · ':'')+esc(t.due||'No due date')+(describeTask(t)?' · '+esc(describeTask(t)):'')+'</small><p>'+esc(t.notes)+'</p>'+(active.length?'<p>This task has a running timer. Completing or removing the task leaves the timer running.</p>':'')+'<div class="actions">'+start+btn('editTask|'+t.id,'Edit task')+(t.done?'':btn('postpone|'+t.id,'Postpone'))+btn('moveTask|'+t.id,'Move task')+btn('toggle|'+t.id,t.done?'Reopen':'Complete','main')+btn('removeTask|'+t.id,'Remove','bad')+'</div>');break
         }
         case 'batch':batchReview();break
         case 'selectDrafts':voiceDrafts.forEach(r=>r.selected=true);batchReview();break
@@ -891,13 +896,25 @@ async function action(value) {
               btn('editTask|'+task.id,'Edit task and list name','link'))
             break
         }
+        case 'postpone':{
+            const task=tasks().find(t=>t.id===a&&!t.done)
+            if(!task)throw Error('Open the current task first.')
+            const base=task.due&&task.due>today()?task.due:today()
+            openModal('Postpone task','<form id="postponeTask" class="stack"><p>'+esc(task.name)+'</p>'+
+              field('taskId','',a,'hidden')+field('due','Move to',nextDate(base),'date','required min="'+nextDate(base)+'"')+
+              '<small>Keep all other details. No notification will be sent.</small>'+submit('Review')+'</form>')
+            break
+        }
         case 'newTask':case 'editTask':{
             const t=k==='editTask'?tasks().find(t=>t.id===a):null
             openModal(t?'Edit task':'Personal task','<form id="task" class="stack">'+
               (t?field('taskId','',t.id,'hidden'):'')+field('name','Name',t?.name,'text','required maxlength="200"')+
               field('listName','List or place (optional)',t?t.listName:taskFilter,'text','list="savedLists" maxlength="80" placeholder="Home, next visit or meeting"')+'<datalist id="savedLists">'+[...new Set([...taskLists(),...suggestedLists])].map(n=>'<option value="'+esc(n)+'"></option>').join('')+'</datalist>'+
               '<small>New list names are shared with Hermes automatically. Leave the list blank for an unfiled task.</small>'+
-              field('due','Due date',t?.due,'date')+'<label>Notes<textarea name="notes" maxlength="3000">'+esc(t?.notes)+'</textarea></label>'+submit('Review')+'</form>')
+              divider(field('due','Due date',t?.due,'date'),field('dueTime','Time (Eastern)',t?.dueTime,'time'))+
+              divider(taskSelect(t,'priority','Priority','No priority'),field('category','Category',t?.category,'text','maxlength="80"'))+
+              divider(taskSelect(t,'repeat','Repeat','Never'),taskSelect(t,'arrivalCity','On arrival in','Any city'))+
+              '<small>Repeats advance on completion. Arrival filters by confirmed city. Dates and times do not schedule alerts.</small><label>Notes<textarea name="notes" maxlength="3000">'+esc(t?.notes)+'</textarea></label>'+submit('Review')+'</form>')
             break
         }
         case 'toggle':
@@ -1038,16 +1055,30 @@ async function submitForm(form) {
             pending.selectList=name
             break
         }
+        case 'postponeTask':{
+            const task=tasks().find(t=>t.id===values.taskId&&!t.done)
+            if(!task||values.due<=(task.due>today()?task.due:today()))throw Error('Choose a later date.')
+            const updated={...task,due:values.due}
+            delete updated.repeatDay
+            checkTask(updated)
+            review('Postpone task',withTasks(settingsBody(),tasks().map(t=>t===task?updated:t)),task.name+' · '+pretty(updated.due)+' '+describeTask(updated),'tasks')
+            break
+        }
         case 'task':{
             const {taskId,...fields}=values
+            fields.category=(fields.category||'').trim()
+            checkTask(fields)
             fields.name=fields.name.trim()
             fields.listName=fields.listName.trim()
             if(fields.due)minute(fields.due+'T12:00')
             if (!fields.name)
                 throw Error('Enter a task name.');
             const updated=taskId?tasks().map(t=>t.id===taskId?{...t,...fields}:t):[...tasks(),{...fields,done:false,id:newId()}]
+            const prior=tasks().find(t=>t.id===taskId)
+            if(prior&&(prior.due!==fields.due||prior.repeat!==fields.repeat))delete updated.find(t=>t.id===taskId).repeatDay
+            if(prior&&prior.dueTime!==fields.dueTime)delete updated.find(t=>t.id===taskId).repeatClock
             const next=withTasks(settingsBody(),updated)
-            review('Review task',next,(fields.listName?fields.listName+(integration?.websiteAccess||next.sharedTaskLists.includes(fields.listName)?' · Shared with Hermes':' · Excluded in limited mode')+'\n':'')+fields.name+' · '+(fields.due||'No deadline')+' · '+fields.notes,'tasks')
+            review('Review task',next,(fields.listName?fields.listName+(integration?.websiteAccess||next.sharedTaskLists.includes(fields.listName)?' · Shared with Hermes':' · Excluded in limited mode')+'\n':'')+fields.name+' · '+(fields.due||'No deadline')+' · '+[describeTask(fields),fields.notes].filter(Boolean).join(' · '),'tasks')
             break
         }
         default:throw Error('Could not identify this form. Your changes have not been saved.')

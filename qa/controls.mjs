@@ -28,6 +28,7 @@ await db.exec(read('supabase/migrations/20261231040000_persistent_task_lists.sql
 await db.exec(read('supabase/migrations/20261231040500_smart_task_changes.sql'))
 await db.exec(read('supabase/migrations/20261231041000_website_access.sql'))
 await db.exec(read('supabase/migrations/20261231041500_browser_delegation.sql'))
+await db.exec(read('supabase/migrations/20270102000100_recurring_tasks.sql'))
 await db.exec(`insert into hakeem_owner values(true,'${uid}');
  set role authenticated; set app.test='${uid}';`)
 let unavailable=false,jar=new CookieJar(),refresh='',rotations=0
@@ -81,7 +82,7 @@ globalThis.fetch=async(url,opts)=>{
    return reply(rows)
  }catch(e){if(e.code==='23505')return reply({},409);throw e}
 }
-const script=['time','ledger','bridge','icons','app'].map(n=>read('public/'+n+'.js').replaceAll('export ','').replace(/^import .+$/gm,'')).join('\n')
+const script=['time','ledger','task-details','bridge','icons','app'].map(n=>read('public/'+n+'.js').replaceAll('export ','').replace(/^import .+$/gm,'')).join('\n')
 const date='2026-12-28', at=h=>date+'T'+h
 let copied='',now=minute(at('18:00')), w,doc,blob,download,printed=0,popup='',dialogs=0
 const routes=new Set(),forms=new Set(),faults=[]
@@ -273,8 +274,9 @@ try{
  assert.equal(totals()[4],'0m')
  console.log('Nested labels, duplicate check, edits, deletion, pending, start, hold, resume, finish and gap passed')
  await nav('Tasks')
- await act('newTask');await submit('task',{name:'Pack orders',due:date,notes:'Customer <A>'});await approve()
+ await act('newTask');await submit('task',{name:'Pack orders',priority:'high',arrivalCity:'Philadelphia',category:'Shipping',dueTime:'14:00',due:date,notes:'Customer <A>'});await approve()
  const task=(await body('tasks')).tasks[0]
+ assert.equal(task.priority,'high');assert.equal(task.category,'Shipping');assert.equal(task.arrivalCity,'Philadelphia');assert.equal(task.dueTime,'14:00')
  await act('taskDetail|'+task.id);await act('editTask|'+task.id)
  await submit('task',{due:nextDate(date)});await approve()
  assert.equal((await body('tasks')).tasks[0].due,nextDate(date));assert.match(text(),/Tomorrow/)
@@ -303,6 +305,10 @@ try{
    await act('taskDetail|'+task.id);await act('toggle|'+task.id);await approve()
    assert.equal((await body('tasks')).tasks[0].done,expected)
  }
+ await act('taskDetail|'+task.id);await act('postpone|'+task.id)
+ await submit('postponeTask',{due:nextDate(date,4)});await approve()
+ const deferred=(await body('tasks')).tasks.find(r=>r.id===task.id)
+ assert.equal(deferred.due,nextDate(date,4));assert.equal(deferred.priority,'high');assert.equal(deferred.dueTime,'14:00')
  await act('taskDetail|'+task.id);await act('removeTask|'+task.id);await approve()
  assert.equal((await body('tasks')).tasks.length,0)
  await act('findNotes|receipt');assert.match(text(),/2 matching activities/)
@@ -934,6 +940,35 @@ try{
  assert.ok((await tool(key,'city_tasks')).open.some(t=>t.name==='Unfiled example'))
  const row=(await readSite('tasks')).tasks.find(t=>t.name==='Unfiled example')
  await savedSite('edit_task',{revision:await revSite(),target:row.id,changes:{listName:'Errands',notes:'new notes'}})
+ // One completion per occurrence, even after reopening. February clamps, March retains the 31st.
+ await savedSite('edit_task',{revision:await revSite(),target:row.id,changes:{due:'2027-01-31',priority:'high',category:'Suppliers',arrivalCity:'New York',repeat:'monthly',dueTime:'09:00'}})
+ const finishOccurrence=async (target,done=true)=>savedSite('edit_task',{revision:await revSite(),target,changes:{done}})
+ const children=async target=>(await readSite('tasks')).tasks.filter(t=>t.previousOccurrence===target)
+ await finishOccurrence(row.id)
+ const [feb]=await children(row.id)
+ assert.equal(feb.due,'2027-02-28');assert.equal(feb.priority,'high');assert.equal(feb.dueTime,'09:00');assert.equal(feb.done,false)
+ await finishOccurrence(row.id,false);await finishOccurrence(row.id)
+ assert.equal((await children(row.id)).length,1)
+ await finishOccurrence(feb.id)
+ const [mar]=await children(feb.id)
+ assert.equal(mar.due,'2027-03-31')
+ for(const target of [mar.id,feb.id])await savedSite('delete_task',{revision:await revSite(),target})
+ await savedSite('edit_task',{revision:await revSite(),target:row.id,changes:{done:false,repeat:'',arrivalCity:'',dueTime:''}})
+ for(const [repeat,due,dueTime,next,time] of [['daily','2027-03-13','02:30','2027-03-14','03:30'],['weekly','2027-11-01','09:00','2027-11-08','09:00']]){
+   await savedSite('edit_task',{revision:await revSite(),target:row.id,changes:{due,dueTime,repeat,done:false}})
+   await finishOccurrence(row.id)
+   const [child]=await children(row.id)
+   assert.equal(child.due,next);assert.equal(child.dueTime,time)
+   if(repeat==='daily'){
+     await finishOccurrence(child.id)
+     const [grand]=await children(child.id)
+     assert.equal(grand.dueTime,'02:30');assert.equal(grand.due,'2027-03-15')
+     await savedSite('delete_task',{revision:await revSite(),target:grand.id})
+   }
+   await savedSite('delete_task',{revision:await revSite(),target:child.id})
+ }
+ await savedSite('edit_task',{revision:await revSite(),target:row.id,changes:{done:false,repeat:'',arrivalCity:'',dueTime:''}})
+ console.log('Task priority, category, Eastern time, arrival, repeat rollover and duplicate prevention passed')
  const smartChange=async(action,extra={})=>{
     const r=await tool(key,'manage_tasks',{listName:'Errands',action,revision:await revSite(),ref:'smart-manage-'+(++siteRef),...extra})
     assert.equal(r.state,'saved',JSON.stringify(r))

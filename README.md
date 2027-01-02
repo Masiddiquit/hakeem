@@ -17,6 +17,10 @@ A private timeline for one person's waking day. Keep concurrent activities, look
 | Assistant | Review private Hermes proposals, manage automatic saves and set up the morning briefing and automatic or reviewed bedtime emails. |
 | Settings | Manage your name, categories, custom types and statuses. Follow the system appearance or switch themes. Export all saved records as private JSON. |
 
+**Task scheduling.** Set an optional priority, category, due date and Eastern time. Postpone keeps the task ID and other details. An arrival city overrides the list location for city-based views. It uses the last confirmed city and does not change your check-in. All tasks remain visible in All tasks.
+
+Daily, weekly and monthly tasks create one next occurrence when completed. Past occurrences keep their history. A monthly task on the 31st uses the last day of shorter months and returns to the 31st when possible. The spring daylight-saving gap moves a nonexistent time forward one hour. Change or stop a series by editing the newest open occurrence. Task dates and conditions alone do not schedule notifications.
+
 This release uses New York time. It has no public registration, analytics, third-party scripts or built-in AI credentials. No one else's installation is required.
 
 ## Try it locally

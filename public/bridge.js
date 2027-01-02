@@ -1,3 +1,4 @@
+import {priorityOrder} from './task-details.js'
 import {minute,empty,types,activityStates,stateOf,running,validate,closeDay,resumeEntry,usableId,totals,fmt,buckets,nextDate,elapsed,stamp} from './time.js'
 import {defaults} from './ledger.js'
 
@@ -113,6 +114,7 @@ export function planTaskChange(x,settings,revision) {
   }else if(action==='edit_task'){
     updated.name=x.name??task.name
     updated.due=x.due??task.due
+    if(updated.due!==task.due)delete updated.repeatDay
     line+='Change to “'+updated.name+'” · '+(updated.due||'No due date')
   }else throw Error('Unknown task change.')
   const rows=settings.tasks.map(t=>t===task?updated:t).filter(Boolean)
@@ -280,10 +282,10 @@ export function citySelection(rows,city,scope,day){
   const tasks=[],deadlines=[]
   for(const task of rows){
     if(task.done)continue
-    const place=taskPlace(task.listName)
+    const place=task.arrivalCity||taskPlace(task.listName)
     if(scope==='all'||place===localCity||(here&&place==='General'))tasks.push(task)
     else if(here&&place!=='Other'&&task.due&&task.due<=nextDate(day))deadlines.push(task)
   }
-  const byDue=(a,b)=>(a.due||'9999-12-31').localeCompare(b.due||'9999-12-31')
+  const byDue=(a,b)=>(a.due||'9999-12-31').localeCompare(b.due||'9999-12-31')||priorityOrder(a,b)||(a.dueTime||'24:00').localeCompare(b.dueTime||'24:00')
   return {tasks:tasks.sort(byDue),deadlines:deadlines.sort(byDue)}
 }
